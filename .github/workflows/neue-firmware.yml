@@ -1,0 +1,31 @@
+name: Neue Firmware holen
+
+# Schaut jede Stunde nach, ob auf flitzi.fun eine neue Firmware liegt. Wenn ja, kommen ihr Quellcode in dieses Repo
+# und die fertigen Dateien in ein eigenes Release. Alles, was hier landet, ist vorher schon auf flitzi.fun öffentlich.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: neue-firmware
+
+jobs:
+  holen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Nachsehen und holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash holen.sh
+      - name: Wach bleiben
+        # GitHub schaltet Zeitpläne nach 60 Tagen ohne Änderung ab. Das Einschalten setzt die Uhr zurück.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/neue-firmware.yml/enable" || true
