@@ -1,10 +1,20 @@
 # Flitzi
 
-**Flitzi** ist ein selbst gebauter Tacho mit Gesicht für Schlitten, Rad, Ski, Seifenkiste und vieles mehr. Er misst Tempo, Buckel und Sprünge, spielt mit euch und merkt sich den Rekord. Ein Bastelprojekt für Kinder und Erwachsene.
+![Flitzi in der Box: ein Display mit lachendem Robotergesicht, links und rechts je ein Knopf](bilder/flitzi-in-der-box.webp)
 
-Hier liegt seine Software. Bauanleitung, Einkaufsliste, Simulator und Hilfe gibt es auf **[flitzi.fun](https://flitzi.fun/)**.
+**Flitzi ist ein Tacho mit Gesicht, den Kinder und Erwachsene zusammen selbst bauen.** Er fährt auf dem Schlitten, am Rad, auf der Seifenkiste oder im Rucksack mit, misst Tempo, Buckel und Sprünge und merkt sich euren Rekord. Dabei lebt er auf seinem kleinen Display: Er lacht, wird schwindelig, schläft ein und redet in seiner eigenen Pieps-Sprache.
 
-*English: Flitzi is a DIY speedometer with a face, for kids, based on the XIAO ESP32-S3. This repository holds its firmware. Code comments are in German, the building guide on [flitzi.fun](https://flitzi.fun/en/) is also available in English and Spanish.*
+Gebaut wird er in zehn Missionen, von „Flitzi wacht auf“ bis zur ersten Rekordjagd. Nach jeder gibt es ein Experiment oder ein Spiel. Im fertigen Flitzi stecken 17 Aktivitäten, elf Spiele und ein Forscher-Modus mit sieben Messwerkzeugen.
+
+### ➜ Alles zum Nachbauen: [flitzi.fun](https://flitzi.fun/)
+
+[Bauanleitung](https://flitzi.fun/bauanleitung.html) · [Einkaufsliste](https://flitzi.fun/einkaufen.html) · [Im Browser ausprobieren](https://flitzi.fun/simulator.html) · [Experimente](https://flitzi.fun/experimente.html) · [Hilfe](https://flitzi.fun/hilfe.html)
+
+![Flitzi auf seinem Display bei einer Probefahrt](bilder/flitzi-lebt.gif)
+
+Hier auf GitHub liegt seine Software: der ganze Quellcode und jede fertige Version zum Laden.
+
+*English: Flitzi is a speedometer with a face that kids and grown-ups build together, based on the XIAO ESP32-S3. This repository holds its firmware. Code comments are in German. The building guide on [flitzi.fun](https://flitzi.fun/en/) is available in English and Spanish, too.*
 
 ## Fertige Dateien
 
