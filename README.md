@@ -27,6 +27,7 @@ Unter [Releases](../../releases/latest) liegt jede Version zum Laden. So kommt s
 | `firmware/flitzi` | Flitzi Box OS, die ganze Software für den fertigen Flitzi |
 | `firmware/missions` | je Mission ein kleines Programm, zum Bauen Schritt für Schritt |
 | `firmware/libraries` | Flitzis eigene Bibliotheken: Gesicht, Stimme, Handy-Seite |
+| `holen.sh` | hält dieses Repo aktuell, zum Bauen braucht ihr es nicht ([mehr dazu](#wofür-ist-holensh)) |
 
 Die Missionen sind eingefroren: Neues kommt nur ins Box OS. Ihre fertigen Dateien können deshalb aus einem etwas älteren Stand der gemeinsamen Bibliotheken gebaut sein als der Quellcode daneben.
 
@@ -42,9 +43,20 @@ Das WLAN-Passwort `schlitten123` ist bei jedem Flitzi gleich und steht hier öff
 
 ## Gut zu wissen
 
-- Dieses Repo füllt sich von selbst: Kommt auf flitzi.fun eine neue Firmware online, landet sie hier. Entwickelt wird woanders, deshalb können wir Pull Requests nicht direkt übernehmen. Fehler und Ideen gern unter [Issues](../../issues).
+- Entwickelt wird woanders, hier landet nur das Fertige. Deshalb können wir Pull Requests nicht direkt übernehmen. Fehler und Ideen gern unter [Issues](../../issues).
 - Neue Versionen sind oft nur am Computer geprüft, bevor ein echter Flitzi damit fährt.
 - Fremde Bibliotheken und ihre Lizenzen: [FREMDE-LIZENZEN.md](FREMDE-LIZENZEN.md)
+
+## Wofür ist holen.sh?
+
+Für euren Flitzi braucht ihr diese Datei nicht. Sie ist der Bote zwischen [flitzi.fun](https://flitzi.fun/) und diesem Repo:
+
+1. Etwa jede Stunde startet GitHub sie von selbst. Den Zeitplan dafür legt [`neue-firmware.yml`](.github/workflows/neue-firmware.yml) fest.
+2. Sie schaut nach, ob auf flitzi.fun eine neue Firmware liegt. Wenn nicht, ist sie schon fertig.
+3. Gibt es eine neue, lädt sie den Quellcode und die fertigen Dateien und prüft mit einer Prüfsumme, ob das Flitzi Box OS heil angekommen ist.
+4. Dann legt sie den Quellcode in den Ordner `firmware` und die fertigen Dateien unter [Releases](../../releases). Ältere Versionen bleiben dort erhalten.
+
+So liegt hier immer der Stand, der auch auf flitzi.fun zu haben ist.
 
 ## Lizenz
 
