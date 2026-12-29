@@ -51,12 +51,12 @@ Das WLAN-Passwort `schlitten123` ist bei jedem Flitzi gleich und steht hier öff
 
 Für euren Flitzi braucht ihr diese Datei nicht. Sie ist der Bote zwischen [flitzi.fun](https://flitzi.fun/) und diesem Repo:
 
-1. Etwa jede Stunde startet GitHub sie von selbst. Den Zeitplan dafür legt [`neue-firmware.yml`](.github/workflows/neue-firmware.yml) fest.
+1. Einmal am Tag, früh am Morgen, startet GitHub sie von selbst. Den Zeitplan dafür legt [`neue-firmware.yml`](.github/workflows/neue-firmware.yml) fest.
 2. Sie schaut nach, ob auf flitzi.fun eine neue Firmware liegt. Wenn nicht, ist sie schon fertig.
 3. Gibt es eine neue, lädt sie den Quellcode und die fertigen Dateien und prüft mit einer Prüfsumme, ob das Flitzi Box OS heil angekommen ist.
 4. Dann legt sie den Quellcode in den Ordner `firmware` und die fertigen Dateien unter [Releases](../../releases). Ältere Versionen bleiben dort erhalten.
 
-So liegt hier immer der Stand, der auch auf flitzi.fun zu haben ist.
+So liegt hier spätestens am nächsten Tag der Stand, der auch auf flitzi.fun zu haben ist.
 
 ## Lizenz
 

@@ -1,10 +1,10 @@
 name: Neue Firmware holen
 
-# Schaut jede Stunde nach, ob auf flitzi.fun eine neue Firmware liegt. Wenn ja, kommen ihr Quellcode in dieses Repo
+# Schaut einmal am Tag nach, ob auf flitzi.fun eine neue Firmware liegt. Wenn ja, kommen ihr Quellcode in dieses Repo
 # und die fertigen Dateien in ein eigenes Release. Alles, was hier landet, ist vorher schon auf flitzi.fun öffentlich.
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 3 * * *"   # UTC, also früh am Morgen
   workflow_dispatch:
 
 permissions:

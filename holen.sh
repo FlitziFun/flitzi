@@ -1,6 +1,6 @@
 #!/bin/bash
 # Holt die Firmware, die gerade auf flitzi.fun online ist: Quellcode nach firmware/, fertige Dateien ins Release.
-# bash holen.sh           läuft stündlich über .github/workflows/neue-firmware.yml
+# bash holen.sh           läuft einmal am Tag über .github/workflows/neue-firmware.yml
 # bash holen.sh --probe   legt nur die Dateien ab (Ordner fertig/), ohne Commit und Release
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -18,7 +18,7 @@ echo "Neu: $MARKE"
 
 hol flitzi-quellcode.zip quellcode.zip
 hol firmware/flitzi-box-os.bin flitzi-box-os.bin
-[ "$(sha256sum < "$T/flitzi-box-os.bin" | cut -d' ' -f1)" = "$(wert sha256)" ] || { echo "::error::Die Prüfsumme passt nicht. Vielleicht wird die Seite gerade erneuert, in einer Stunde noch einmal."; exit 1; }
+[ "$(sha256sum < "$T/flitzi-box-os.bin" | cut -d' ' -f1)" = "$(wert sha256)" ] || { echo "::error::Die Prüfsumme passt nicht. Vielleicht wird die Seite gerade erneuert. Morgen versucht es der Automat noch einmal."; exit 1; }
 hol firmware/flitzi-01-aufwachen-komplett.bin flitzi-01-aufwachen-komplett.bin
 for m in $MISSIONEN; do hol "firmware/$m.bin" "$m.bin"; done
 
