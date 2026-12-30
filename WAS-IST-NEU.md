@@ -9,6 +9,7 @@
 - Kann Flitzi seinen Fahrten-Speicher einmal nicht öffnen, löscht er nichts mehr und sagt euch Bescheid.
 - Ist der Speicher voll, steht das jetzt auf dem Display.
 - Neue Firmware wartet, bis eure Fahrt zu Ende ist.
+- Neue Firmware und Löschen vom Handy gelten erst, wenn ihr am Flitzi den Startknopf drückt. So kann das niemand heimlich tun.
 
 ## Version 1.0 vom 29.12.2026
 

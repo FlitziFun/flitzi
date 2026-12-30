@@ -821,6 +821,37 @@ void finden(bool zu) {
   digitalWrite(MOTOR, millis() - ruf < 800 ? HIGH : LOW);
 }
 
+// Jemand will am Handy löschen oder neue Firmware aufspielen. Das gilt erst nach einem Druck auf den Startknopf, denn
+// das WLAN-Passwort kennt jeder. Flitzi piept und brummt dazu, damit man es auch mit dunklem Display merkt.
+void knopfFrage(bool zu) {
+  static bool laeuft = false, vorher = true;
+  static unsigned long ruf = 0;
+  bool knopf = digitalRead(0) == LOW || digitalRead(D3) == LOW;
+  if (zu && knopf && !vorher && FlitziWeb::wartetAufKnopf()) FlitziWeb::knopfGedrueckt();   // aufgeschlossen kümmert sich loop() um den Knopf
+  vorher = knopf;
+  if (!FlitziWeb::wartetAufKnopf()) {
+    if (laeuft) { laeuft = false; digitalWrite(MOTOR, LOW); FlitziStimme::lautstaerke(tonJetzt()); }
+    return;
+  }
+  if (!laeuft) { laeuft = true; ruf = millis() - 1500; }
+  FlitziStimme::lautstaerke(TONSTUFEN[3]);          // auch wenn der Ton aus ist
+  if (zu) {                                         // geweckt: Bild an, danach schläft er von selbst weiter
+    schlafAb = millis() + 3000;
+    if (displayAus) { oled.setPowerSave(0); displayAus = false; }
+  }
+  if (millis() - ruf >= 1500) { ruf = millis(); FlitziStimme::sage(FlitziStimme::FRAGE); }
+  digitalWrite(MOTOR, millis() - ruf < 300 ? HIGH : LOW);
+}
+
+// Das Startzeichen mit der Frage vom Handy, über allem anderen. false: Gerade fragt niemand.
+bool knopfBild() {
+  const char* frage = FlitziWeb::wartetAufKnopf();
+  if (!frage) return false;
+  oled.clearBuffer();
+  FlitziZeichen::gross(oled, FlitziZeichen::START, frage);
+  return true;
+}
+
 // Schläft er bei einem Spiel, liegt sein Gesicht neben dem Namen des Spiels.
 void schlafbild() {
   auto zeile = [](int y, const char* t) { oled.drawStr(97 - oled.getStrWidth(t) / 2, y, t); };
@@ -1093,6 +1124,7 @@ void setup() {
   lieblinge = FlitziLiebling::sauber(lieblinge, AKTIVITAETEN, LIEBLINGE);
   FlitziWeb::lieblinge(lieblinge);
   FlitziWeb::suchen();                              // Knopf „Flitzi suchen“ auf der Handy-Seite
+  FlitziWeb::knopfPflicht();                        // neue Firmware und Löschen nur mit Druck am Flitzi
   FlitziSchatz::start(speicher);
   if (speicherOk) FlitziListe::start(LittleFS, true);   // nur Textfeld, ohne Klavier
   if (womit == QUIZ) FlitziQuizSpiel::an(ton);
@@ -1205,6 +1237,7 @@ void loop() {
   bool test = testLaeuft();                         // solange zählen die Knöpfe nur für den Selbsttest
   bool zu = !test && schloss();
   finden(zu);
+  knopfFrage(zu || test);
   FlitziWach::halte((zu || startbild || FlitziGesicht::schlaeftSeit()) && !FlitziNetz::beschaeftigt());
   kartoffel(zu || test);
   eierlauf(zu || test);
@@ -1282,7 +1315,7 @@ void loop() {
   if (test) { delay(5); return; }
 
   if (zu) {                                         // abgeschlossen: noch kurz einschlafen, dann nichts mehr tun
-    if (!displayAus) { oled.clearBuffer(); FlitziGesicht::zeichne(oled, millis()); oled.sendBuffer(); }
+    if (!displayAus) { oled.clearBuffer(); FlitziGesicht::zeichne(oled, millis()); knopfBild(); oled.sendBuffer(); }
     FlitziWeb::schirm(displayAus ? nullptr : oled.getBufferPtr());
     delay(20);
     return;
@@ -1306,9 +1339,11 @@ void loop() {
     wechsel = millis(); vorher = gedrueckt;
     if (gedrueckt && digitalRead(D3) == LOW) klingelDa = true;
     // Auswahl offen: Der Startknopf legt gleich los, mit der Fahrt oder dem Spiel.
-    bool los = waehltAb && gedrueckt && stoppDa && !suche && womit != BLITZER && womit != ECKEN && womit != FORSCHEN && !FlitziWeb::gesucht() && !FlitziNetz::wartet();
+    bool los = waehltAb && gedrueckt && stoppDa && !suche && womit != BLITZER && womit != ECKEN && womit != FORSCHEN && !FlitziWeb::gesucht() && !FlitziNetz::wartet() && !FlitziWeb::wartetAufKnopf();
     if (los) { waehltAb = 0; start.erinnert = false; }
-    if (gedrueckt && FlitziWeb::gesucht()) {        // gefunden! Der Druck zählt sonst für nichts
+    if (gedrueckt && FlitziWeb::wartetAufKnopf()) { // am Handy gefragt: löschen oder neue Firmware? Der Druck zählt sonst für nichts
+      FlitziWeb::knopfGedrueckt(); letzterDruck = 0; FlitziStimme::sage(FlitziStimme::JA);
+    } else if (gedrueckt && FlitziWeb::gesucht()) {        // gefunden! Der Druck zählt sonst für nichts
       FlitziWeb::gefunden(); letzterDruck = 0;
     } else if (gedrueckt && FlitziNetz::wartet()) {        // auf der Handy-Seite gefragt: „Seid ihr das?“
       FlitziNetz::ja(); letzterDruck = 0; FlitziStimme::sage(FlitziStimme::JA);
@@ -1450,6 +1485,7 @@ void loop() {
     if (frageAb && start.offen()) { oled.clearBuffer(); FlitziZeichen::gross(oled, FlitziZeichen::STOPP, "Ende? Nochmal!"); }
     else if (zeichen && millis() - zeichenAb < zeichenDauer) { oled.clearBuffer(); FlitziZeichen::gross(oled, zeichen, zeichenText); }
     if (start.zaehlt && !ohneFahrt()) { oled.clearBuffer(); FlitziZeichen::countdown(oled, start.rest(millis()), AKTIVITAET[womit], millis()); }
+    knopfBild();
     oled.sendBuffer();
     standby();
     FlitziWeb::schirm(displayAus ? nullptr : oled.getBufferPtr());

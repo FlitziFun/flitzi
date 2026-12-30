@@ -123,6 +123,13 @@ static String eingabeFrage, eingabeText;   // Textfeld auf der Startseite, siehe
 static volatile bool eingabeNeu = false;
 static volatile bool fahrtOffen = false;     // solange nimmt Flitzi keine neue Firmware an, siehe fahrtLaeuft()
 static bool updatePruefungOk = false;
+// Bestätigen am Startknopf, siehe amKnopfErlaubt(). Die Frage steht am Display, solange Flitzi auf den Knopf wartet.
+enum KnopfArt : uint8_t { K_NICHTS, K_FIRMWARE, K_FAHRTEN, K_FAHRT, K_REKORDE, K_ARTEN };
+static const char* const KNOPF_FRAGE[K_ARTEN] = {nullptr, "Neue Firmware?", "Fahrten weg?", "Fahrt weg?", "Rekorde weg?"};
+static volatile bool knopfPflicht = false;
+static volatile uint8_t knopfArt = K_NICHTS, erlaubtArt = K_NICHTS;   // danach ist gefragt, das hat der Knopf erlaubt
+static volatile unsigned long knopfAb = 0, erlaubtAb = 0;
+static const char* const KEIN_KNOPF = "Niemand hat den Startknopf gedrückt. Es ist nichts passiert.";
 static String updateFehler;
 static String satText;                       // Satelliten für die Werkstatt, siehe satelliten()
 static volatile int forschAn = -1, forschTeam = 0, forschNr = -1, forschOhne = 0, forschWert = 0;    // Forscher-Modus, siehe forschen(). -1: gibt es hier nicht
@@ -170,6 +177,7 @@ body[data-r]{padding-bottom:80px}body[data-r] .nurReiter{display:block}body[data
 #felder h3,#allein h3,#sitz h3{font-size:17px;margin:16px 0 8px}#schirm{display:block;width:100%;aspect-ratio:2;background:#05070c;border:6px solid #1b2a4a;border-radius:16px;image-rendering:pixelated}
 #fahrtenListe{list-style:none;padding:0}#fahrtenListe li{display:flex;align-items:center;gap:10px;border-top:2px solid #dbe6f2;padding:8px 0}#fahrtenListe span{flex:1;min-width:0;line-height:1.3}#fahrtenListe b{display:block}
 #fahrtenListe button{width:auto;padding:6px 12px;font-size:15px}.weg{background:#fff;color:#c0392b;border:3px solid #c0392b}
+#amKnopf{position:fixed;left:12px;right:12px;top:12px;z-index:9;max-width:520px;margin:0 auto;padding:16px;border-radius:16px;background:#ffc24b;color:#1d2433;font-size:17px;text-align:center;box-shadow:0 6px 20px #0005}#amKnopf b{font-size:21px}
 code{background:#eef5fb;border-radius:6px;padding:1px 5px}
 .fach{margin:0}.fach>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;list-style:none}.fach>summary::-webkit-details-marker,#dateiFach>summary::-webkit-details-marker{display:none}.fach>summary::before{content:"\25B8";margin-right:10px;color:#ff7a2f;font-size:24px}.fach[open]>summary::before{content:"\25BE"}.fach[open]>summary{margin-bottom:8px}summary h2{margin:0!important}summary .klein{display:block;font-weight:400}#dateiFach:not(.fach)>summary{list-style:none;pointer-events:none}
 .leise{background:none;color:#4a5a78;text-decoration:underline;font-weight:700}#wahlKarte.zu>:not(#anderes){display:none}
@@ -203,6 +211,9 @@ document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||
 // Antworten, die Flitzi noch vor dem Tipp losgeschickt hat, zeigen den alten Stand. Die lassen wir weg.
 let gilt=0,offen=0;
 async function tipp(p){offen++;try{return await p}finally{offen--;gilt=performance.now()+240}}
+// Im Box OS gelten Löschen und neue Firmware erst nach einem Druck am Flitzi. Solange steht das groß über der Seite.
+async function amKnopf(art,tu){if(!document.body.classList.contains("knopf"))return tu();const k=document.createElement("p"),weg=t=>({text:async()=>t});k.id="amKnopf";k.innerHTML="<b>Jetzt am Flitzi den Startknopf ▶ drücken!</b><br>Er piept und brummt, bis ihr drückt. So weiß Flitzi, dass ihr es seid.";document.body.append(k);
+try{const r=await fetch("/knopf",{method:"POST",body:new URLSearchParams({art})});if(!r.ok)throw r;for(;;){await new Promise(f=>setTimeout(f,500));const s=await(await fetch("/knopf",{cache:"no-store"})).text();if(s=="ja")break;if(s!="wartet")throw weg("Niemand hat den Startknopf gedrückt. Es ist nichts passiert.")}}finally{k.remove()}return tu()}
 function veraltet(ab){return offen>0||ab<gilt}
 // Flitzis Display als Bild: /schirm liefert 128 × 64 Punkte, gepackt wie im Display selbst
 async function maleSchirm(leinwand){const r=await fetch("/schirm",{cache:"no-store"});if(!r.ok)throw 0;const p=new Uint8Array(await r.arrayBuffer()),x=leinwand.getContext("2d"),b=x.createImageData(128,64);
@@ -336,14 +347,15 @@ u.replaceChildren(...liste.map((f,nr)=>({f,nr})).reverse().slice(0,zeigt).map(({
 n.textContent=name[f.art]||"Fahrt";s.append(n,[f.zeit?w.toLocaleDateString("de-DE",{day:"numeric",month:"numeric"})+", "+w.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"ohne Datum",d<3600?Math.floor(d/60)+":"+zwei(d%60)+" min":Math.floor(d/3600)+":"+zwei(Math.floor(d/60)%60)+" h",f.weg<1000?Math.round(f.weg)+" m":(f.weg/1000).toFixed(1).replace(".",",")+" km"].join(" · "));
 b.type="button";b.className="weg";b.textContent="Löschen";b.hidden=!raeumt;b.setAttribute("aria-label",n.textContent+" löschen");
 b.onclick=async()=>{if(!confirm(s.innerText.replace("\n",", ")+": löschen? Rekord und Abzeichen bleiben. Was schon auf flitzi.fun ist, bleibt auch dort."))return;u.querySelectorAll("button").forEach(k=>k.disabled=true);
-try{await post("/fahrten/loeschen?nr="+nr+"&zeit="+f.zeit);liste.splice(nr,1);geholt=liste.length}catch(e){alert(e.text?await e.text():"Flitzi antwortet nicht. Ist das Handy noch im WLAN „Flitzi“?");geholt=-1}zeigeListe();status()};
+try{await amKnopf(3,()=>post("/fahrten/loeschen?nr="+nr+"&zeit="+f.zeit));liste.splice(nr,1);geholt=liste.length}catch(e){alert(e.text?await e.text():"Flitzi antwortet nicht. Ist das Handy noch im WLAN „Flitzi“?");geholt=-1}zeigeListe();status()};
 li.append(s,b);return li}));$("mehrFahrten").hidden=liste.length<=zeigt;if(!liste.length)raeumt=false;$("raeumen").hidden=!liste.length;$("raeumen").textContent=raeumt?"Fertig mit Löschen":"Einzelne Fahrten löschen"}
 $("raeumen").onclick=()=>{raeumt=!raeumt;zeigeListe()};
 $("mehrFahrten").onclick=()=>{zeigt+=30;zeigeListe()};
 $("felderAlt").onclick=()=>felder(-1,[]);
 $("ichForm").onsubmit=e=>{e.preventDefault();$("ichName").blur();post("/ich",{name:$("ichName").value}).then(()=>setTimeout(status,260)).catch(()=>{})};
-$("rekordeWeg").onclick=()=>{if(confirm("Wirklich die Rekorde von allen Aktivitäten löschen?"))post("/rekorde/loeschen").then(()=>setTimeout(status,260)).catch(()=>{})};
-$("fahrtenWeg").onclick=()=>{if(confirm(lage.fahrten.zu?"Den Speicher neu einrichten? Alle Fahrten und „Unsere Lieder“ auf Flitzi sind dann weg. Danach startet er neu.":"Wirklich alle Fahrten löschen? Vorher herunterladen, sonst sind sie weg."))post("/fahrten/loeschen").then(()=>{geholt=-1;setTimeout(status,320)}).catch(()=>{})};
+const nichtGeloescht=async r=>alert(r.text?await r.text():"Flitzi antwortet nicht. Ist das Handy noch im WLAN „Flitzi“?");
+$("rekordeWeg").onclick=()=>{if(confirm("Wirklich die Rekorde von allen Aktivitäten löschen?"))amKnopf(4,()=>post("/rekorde/loeschen")).then(()=>setTimeout(status,260)).catch(nichtGeloescht)};
+$("fahrtenWeg").onclick=()=>{if(confirm(lage.fahrten.zu?"Den Speicher neu einrichten? Alle Fahrten und „Unsere Lieder“ auf Flitzi sind dann weg. Danach startet er neu.":"Wirklich alle Fahrten löschen? Vorher herunterladen, sonst sind sie weg."))amKnopf(2,()=>post("/fahrten/loeschen")).then(()=>{geholt=-1;setTimeout(status,320)}).catch(nichtGeloescht)};
 let sucht=false;
 function suche(an){sucht=an;document.getElementById("sucheKarte").hidden=false;document.getElementById("sucheText").hidden=!an;const b=document.getElementById("suche");b.textContent=an?"Gefunden!":"Flitzi suchen";b.classList.toggle("hell",!an)}
 const REGEL={"17":"Setzt euch in einen Kreis, drückt den Startknopf und gebt Flitzi schnell weiter. Nicht werfen!","18":"Flitzi piept eure Lieder. Wer eins erkennt, drückt den Startknopf.","19":"Der Startknopf startet das Ticken, noch einmal drücken stoppt es.","20":"Startknopf drücken, wenn das Auto über die Startlinie fährt, und noch einmal im Ziel.","21":"Haltet Flitzi flach wie einen Löffel und geht los. Schafft das Ei 30 Schritte?","22":"Startknopf drücken und tanzen. Ist die Musik aus, haltet ganz still.","23":"Ein Kind nimmt den Stoppknopf, eins den Startknopf. Nach dem Piep schnell drücken!","24":"Schaut euch die Bewegungen an und macht sie in derselben Reihenfolge nach.","25":"Merkt euch auf einer Wiese vier Ecken. Flitzi ruft eine, ihr rennt hin.","26":"Kippt Flitzi, bis die Kugel bei der Fahne ist.","27":"Der Startknopf zeigt das nächste Bild. Das Wetter schaltet ihr unter „Internet verbinden“ ein."};   // ein Satz zum gewählten Spiel, die ganzen Regeln stehen auf flitzi.fun
@@ -441,7 +453,8 @@ x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.tot
 x.onload=()=>{if(x.status==200){balken.style.width="100%";flitzi("fertig");sag("Mmmh, lecker! Flitzi startet neu. Gleich wieder mit dem WLAN „Flitzi“ verbinden.","ok");setTimeout(warte,4000)}
 else{menu(true);flitzi("fehler");sag(x.responseText||"Bäh, das hat nicht geklappt.","fehler");los.disabled=false;datei.disabled=false}};
 x.onerror=()=>{menu(true);flitzi("fehler");sag("Verbindung abgebrochen. Ist das Handy noch im WLAN „Flitzi“?","fehler");los.disabled=false;datei.disabled=false};
-x.open("POST","/update");x.send(fd)};
+x.open("POST","/update");
+amKnopf(1,()=>x.send(fd)).catch(async r=>{menu(true);flitzi("fehler");sag(r.text?await r.text():"Flitzi antwortet nicht. Ist das Handy noch im WLAN „Flitzi“?","fehler");los.disabled=false;datei.disabled=false})};
 async function warte(){try{await fetch("/status",{cache:"no-store"});location.href="/"}catch(e){setTimeout(warte,2000)}}
 function empfang(g){const $=i=>document.getElementById(i);$("gpsKarte").hidden=!g;if(!g)return;
 const n=g.sat.length,stark=g.sat.filter(s=>s[2]>=g.gut).length;
@@ -499,7 +512,10 @@ inline String seite(const char* titel, bool start, const char* inhalt) {
   s += titel;
   s += F("</title>");
   s += FPSTR(STIL);
-  s += einfacheSeite ? F("</head><body class=\"einfach\">") : F("</head><body>");
+  s += F("</head><body class=\"");
+  if (einfacheSeite) s += F("einfach ");
+  if (knopfPflicht) s += F("knopf");                // die Seite sagt dann dazu: „Jetzt am Flitzi den Startknopf drücken“
+  s += F("\">");
   s += F("<script>const EINFACH=document.body.classList.contains(\"einfach\")</script><header>");
   s += FPSTR(FLITZI_SVG);
   s += F("<div><h1>");
@@ -608,11 +624,32 @@ inline bool istFlitziFirmware(const uint8_t* b, size_t n) {
   return b[32] == 0x32 && b[33] == 0x54 && b[34] == 0xCD && b[35] == 0xAB;  // App-Beschreibung
 }
 
+// Das WLAN-Passwort steht in der Anleitung, also kennt es jeder. Darum gelten neue Firmware und Löschen erst, wenn
+// jemand am Flitzi den Startknopf drückt: Die Seite fragt mit POST /knopf, Flitzi wartet 30 Sekunden auf den Druck,
+// danach gilt das Ja 20 Sekunden lang für genau eine Sache. Ohne knopfPflicht() (Missionen) ist alles erlaubt.
+inline bool knopfWartet() { return knopfArt && millis() - knopfAb < 30000; }
+inline bool amKnopfErlaubt(uint8_t art) {
+  if (!knopfPflicht) return true;
+  bool ja = erlaubtArt == art && millis() - erlaubtAb < 20000;
+  erlaubtArt = K_NICHTS;
+  if (!ja) server.send(409, "text/plain; charset=utf-8", KEIN_KNOPF);
+  return ja;
+}
+inline void knopfFragen() {
+  int art = server.arg("art").toInt();
+  if (art <= K_NICHTS || art >= K_ARTEN) { server.send(400); return; }
+  if (art == K_FIRMWARE && fahrtOffen) { server.send(409, "text/plain; charset=utf-8", "Flitzi schreibt gerade eine Fahrt auf. Beendet sie zuerst und versucht es dann noch einmal."); return; }
+  erlaubtArt = K_NICHTS; knopfArt = art; knopfAb = millis();
+  server.send(204);
+}
+
 inline void hochladenStueck() {
   HTTPUpload& u = server.upload();
   if (u.status == UPLOAD_FILE_START) {
     updatePruefungOk = false;
     updateFehler = fahrtOffen ? "Flitzi schreibt gerade eine Fahrt auf. Beendet sie zuerst und versucht es dann noch einmal." : "";
+    if (updateFehler.isEmpty() && knopfPflicht && !(erlaubtArt == K_FIRMWARE && millis() - erlaubtAb < 20000)) updateFehler = KEIN_KNOPF;
+    erlaubtArt = K_NICHTS;
   } else if (u.status == UPLOAD_FILE_WRITE) {
     if (!updateFehler.isEmpty()) return;
     if (u.totalSize == 0) {  // erstes Stück
@@ -690,6 +727,8 @@ inline void start(int nr, const char* titel) {
   server.on("/update", HTTP_GET, [] { server.send(200, "text/html; charset=utf-8", seite(missionNr < 9 ? "Flitzis Werkstatt" : "Neue Firmware", false, WERKSTATT_HTML)); });
   server.on("/satelliten", HTTP_GET, [] { server.send(200, "text/html; charset=utf-8", seite("Satelliten und Empfang", false, WERKSTATT_HTML)); });
   server.on("/update", HTTP_POST, hochladenFertig, hochladenStueck);
+  server.on("/knopf", HTTP_POST, knopfFragen);
+  server.on("/knopf", HTTP_GET, [] { server.send(200, "text/plain", erlaubtArt ? "ja" : knopfWartet() ? "wartet" : "nein"); });
   server.on("/status", HTTP_GET, statusSenden);
   for (const char* pfad : {"/icon.png", "/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png"})   // Flitzis Kopf für Tab und Homescreen
     server.on(pfad, HTTP_GET, [] {
@@ -705,6 +744,7 @@ inline void start(int nr, const char* titel) {
     f.close();
   });
   server.on("/fahrten/loeschen", HTTP_POST, [] {
+    if (!amKnopfErlaubt(server.hasArg("nr") ? K_FAHRT : K_FAHRTEN)) return;
     if (server.hasArg("nr")) {                // nur eine: auf den Sketch warten, dann weiß die Logbuch-Seite Bescheid
       wegAntwort = nullptr; wegZeit = strtoul(server.arg("zeit").c_str(), nullptr, 10); wegNr = server.arg("nr").toInt();
       for (int i = 0; i < 600 && !wegAntwort; i++) vTaskDelay(pdMS_TO_TICKS(50));
@@ -716,7 +756,11 @@ inline void start(int nr, const char* titel) {
     fahrtenLoeschen = true;   // löscht der Sketch in loop(), damit nicht gleichzeitig geschrieben wird
     server.send(204);
   });
-  server.on("/rekorde/loeschen", HTTP_POST, [] { rekordeLoeschen = true; server.send(204); });
+  server.on("/rekorde/loeschen", HTTP_POST, [] {
+    if (!amKnopfErlaubt(K_REKORDE)) return;
+    rekordeLoeschen = true;
+    server.send(204);
+  });
   server.on("/felder", HTTP_POST, [] {        // Werte fürs Display, geprüft werden sie im Sketch
     xSemaphoreTake(sperre, portMAX_DELAY);
     felderWunsch[0] = server.arg("art").toInt(); felderWunsch[1] = server.arg("haupt").toInt();
@@ -957,6 +1001,12 @@ inline void schirm(const uint8_t* puffer) {
 
 // Zeigt auf der Startseite den Knopf „Flitzi suchen“. Einmal in setup() aufrufen. Solange gesucht() true liefert,
 // soll Flitzi auf sich aufmerksam machen. Gefunden (oder zu lange gesucht): gefunden() aufrufen.
+// Neue Firmware und Löschen vom Handy gelten erst nach einem Druck auf den Startknopf. Einmal in setup() aufrufen.
+// Solange wartetAufKnopf() einen Text liefert, zeigt ihn der Sketch und macht auf sich aufmerksam; beim Druck: knopfGedrueckt().
+inline void knopfPflicht() { intern::knopfPflicht = true; }
+inline const char* wartetAufKnopf() { return intern::knopfWartet() ? intern::KNOPF_FRAGE[intern::knopfArt] : nullptr; }
+inline void knopfGedrueckt() { intern::erlaubtArt = intern::knopfArt; intern::erlaubtAb = millis(); intern::knopfArt = intern::K_NICHTS; }
+
 inline void suchen() { intern::suchbar = true; }
 inline bool gesucht() { return intern::sucheAn; }
 inline void gefunden() { intern::sucheAn = false; }
