@@ -107,6 +107,7 @@ static volatile int sitzWunsch = -1;     // Trampolin: 0 außen am Rahmen, 1 am 
 static int felderWunsch[5];              // Aktivität, großer Wert, drei kleine
 static String ichName, ichWunsch;        // Name und Ton, siehe ich()
 static int ichTon = -1, tonWunsch = -1;
+static String flitziName, flitziNummer;  // wie der Flitzi selbst heißt, siehe heisst()
 static uint8_t schirmBild[1024];         // was gerade auf dem Display steht, siehe schirm()
 static volatile int wegNr = -1;          // diese eine Fahrt löschen, siehe wegGewuenscht()
 static volatile uint32_t wegZeit = 0;
@@ -116,6 +117,7 @@ static volatile int schatzDa = -1;           // Schatzsuche: 0 = noch keiner, 1 
 static volatile bool schatzNeu = false;      // am Handy eingegeben, siehe neuerSchatz()
 static double schatzLat = 0, schatzLon = 0, wunschLat = 0, wunschLon = 0;
 static const char *verweisText = nullptr, *verweisPfad = nullptr, *verweisInfo = nullptr;   // Knopf zu einer eigenen Seite, siehe verweis()
+static String aussehen;                      // Flitzi-Code mit 11 Ziffern, leer: Standard-Kopf oben auf den Seiten, siehe siehtAus()
 static volatile int freundeZahl = -1;        // getroffene Flitzis, -1: keine Karte zeigen, siehe freunde()
 static volatile uint64_t abzeichenHat = 0;   // ein Bit je Abzeichen; es kommen nur welche dazu
 static volatile bool abzeichenDa = false;    // sonst keine Karte zeigen, siehe abzeichen()
@@ -132,13 +134,19 @@ static volatile unsigned long knopfAb = 0, erlaubtAb = 0;
 static const char* const KEIN_KNOPF = "Niemand hat den Startknopf gedrückt. Es ist nichts passiert.";
 static String updateFehler;
 static String satText;                       // Satelliten für die Werkstatt, siehe satelliten()
-static volatile int forschAn = -1, forschTeam = 0, forschNr = -1, forschOhne = 0, forschWert = 0;    // Forscher-Modus, siehe forschen(). -1: gibt es hier nicht
-static volatile int teamWunsch = -1, werkzeugWunsch = -1, ohneWunsch = -1, drehWunsch = 0;
+static volatile int forschAn = -1, forschTeam = 0, forschNr = -1, forschOhne = 0, forschWert = 0;    // Forscher-Werkzeuge, siehe forschen(). -1: gibt es hier nicht
+static volatile int teamWunsch = -1, werkzeugWunsch = -1, ohneWunsch = -1, empfaengerWunsch = -1, drehWunsch = 0;
+static volatile int empfaengerCode = 0;      // dorthin gehen die Messwerte, 0: nirgendwohin
+static volatile bool empfaengerDa = false;
 static String wortWunsch;                    // für den Geheimcode, siehe neuesWort()
 static String (*mehrStatus)() = nullptr;     // FlitziNetz hängt hier seinen Stand an, siehe FlitziNetz.h
 
 // Kopf der Startseite und der Werkstatt: Flitzis Kopf, gezeichnet von tools/figur/figur.py (bastler)
 static const char FLITZI_SVG[] PROGMEM = R"svg(<svg viewBox="54 14 292 290" width="92" height="92" aria-hidden="true"><rect x="88" y="122" width="224" height="174" rx="26" fill="#eceff4" stroke="#b9c2d2" stroke-width="4"/><circle cx="106" cy="140" r="8" fill="#cbd2de"/><path d="M101 137l10 6" stroke="#7d88a0" stroke-width="3"/><circle cx="106" cy="278" r="8" fill="#cbd2de"/><path d="M101 275l10 6" stroke="#7d88a0" stroke-width="3"/><circle cx="294" cy="140" r="8" fill="#cbd2de"/><path d="M289 137l10 6" stroke="#7d88a0" stroke-width="3"/><circle cx="294" cy="278" r="8" fill="#cbd2de"/><path d="M289 275l10 6" stroke="#7d88a0" stroke-width="3"/><rect x="110" y="150" width="180" height="118" rx="23.6" fill="#05070c"/><path d="M124 185.4q2-18.88 28.8-21.24" stroke="#fff" opacity=".22" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="164.0" cy="197.2" r="11.8" fill="#fff"/><rect x="156.92" y="190.11999999999998" width="5.31" height="5.31" fill="#05070c"/><circle cx="236.0" cy="197.2" r="11.8" fill="#fff"/><rect x="228.92" y="190.11999999999998" width="5.31" height="5.31" fill="#05070c"/><path d="M165.8 223.16q34.2 37.620000000000005 68.4 0" stroke="#fff" stroke-width="6" fill="none" stroke-linecap="round"/><rect x="60" y="180" width="28" height="54" rx="8" fill="#5b6478"/><path d="M68 192v30M80 192v30" stroke="#8b93a5" stroke-width="4"/><rect x="312" y="180" width="28" height="54" rx="8" fill="#5b6478"/><path d="M320 192v30M332 192v30" stroke="#8b93a5" stroke-width="4"/><path d="M96 126q4-66 104-66t104 66z" fill="#ff7a2f"/><path d="M150 72q-14 22-16 54M200 60v66M250 72q14 22 16 54" stroke="#c9541a" stroke-width="7" fill="none"/><rect x="84" y="118" width="232" height="14" rx="7" fill="#1b2a4a"/><path d="M200 60V38" stroke="#8b93a5" stroke-width="6"/><path d="M176 36a34 34 0 0 1 48 0M186 45a20 20 0 0 1 28 0" stroke="#2f6fd6" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="200" cy="36" r="0" fill="#ffc24b"/></svg>)svg";
+
+// Oben auf jeder Seite schaut der Flitzi heraus, den sich die Kinder ausgesucht haben. Fehlt avatar.js, bleibt der Standard-Kopf
+static const char KOPF_JS[] PROGMEM = R"js(function zeigeKopf(){if(typeof FlitziAvatar=="undefined")return;const z=FlitziAvatar.ausCode(flitziCode),k=document.querySelector("header svg");if(z){k.setAttribute("viewBox","46 -8 308 308");k.innerHTML=FlitziAvatar.kopf(z)}}
+zeigeKopf();)js";
 
 static const char STIL[] PROGMEM = R"css(<style>
 *{box-sizing:border-box}body{margin:0;font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eef5fb;color:#1b2a4a}
@@ -186,6 +194,7 @@ code{background:#eef5fb;border-radius:6px;padding:1px 5px}
 .karte{break-inside:avoid}}
 @media (min-width:1000px){.paar{grid-template-columns:1fr 1fr}body[data-r=los] .wahl{grid-template-columns:repeat(4,1fr)}body[data-r=los] .wahl button{font-size:15px}body[data-r=los] .wahl .breit,body[data-r=los] .wahl .breit:has(svg){grid-column:auto;display:block}}
 #orden{list-style:none;padding:0;margin-top:14px;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:18px 10px;text-align:center}
+#bild svg{width:100%;max-width:150px;height:auto;display:block;margin:0 auto 10px;border-radius:18px}
 #orden svg{width:104px;height:104px;display:block;margin:0 auto 6px}#orden b{display:block;line-height:1.2}#orden span{font-size:14px;line-height:1.3;color:#4a5a78;display:block;margin-top:3px}
 #orden li:not(.da) svg{filter:grayscale(1);opacity:.3}#orden li:not(.da) b{color:#4a5a78}
 #gpsWerte{grid-template-columns:repeat(3,1fr)}#gpsWerte[hidden]{display:none}#gpsWerte .wert{padding:8px 10px;font-size:15px}
@@ -273,9 +282,12 @@ static const char START_HTML[] PROGMEM = R"html(
 <section class="karte r-fahrten" id="ordenKarte" hidden><h2>Eure Abzeichen</h2><p class="klein" id="ordenText"></p><ul id="orden"></ul></section>
 <section class="karte r-los" id="sucheKarte" hidden><button type="button" id="suche" class="hell">Flitzi suchen</button><p class="klein" id="sucheText" style="margin:8px 0 0" hidden>Hört ihr ihn? Er piept eine Minute lang.</p></section>
 <section class="karte r-ein nurReiter" id="ichKarte"><h2 class="nichtKlasse"><label for="ichName">Wer fährt mit Flitzi?</label></h2><form id="ichForm" class="nichtKlasse" style="margin-bottom:20px"><input type="text" id="ichName" maxlength="12" autocomplete="off"><button>Merken</button></form>
+<div id="heisstTeil" class="nichtKlasse" style="margin-bottom:20px" hidden><h2><label for="heisstName">Wie heißt euer Flitzi?</label></h2><form id="heisstForm"><input type="text" id="heisstName" maxlength="12" autocomplete="off" aria-describedby="heisstTipp"><button>Merken</button></form><p class="klein" id="heisstTipp"></p></div>
+<div id="bildTeil" class="nichtKlasse" style="margin-bottom:20px" hidden><h2><label for="bildCode">Wie sieht euer Flitzi aus?</label></h2><div id="bild"></div><form id="bildForm"><input type="text" id="bildCode" inputmode="numeric" maxlength="16" autocomplete="off" placeholder="Flitzi-Code, 11 Ziffern" aria-describedby="bildTipp"><button>Merken</button></form><p id="bildSagt" role="status" style="margin:6px 0 0"></p><p class="klein" id="bildTipp">Den Code bekommt ihr auf flitzi.fun unter „Kreativ“. So sieht er auf allen Handy-Seiten aus, bei euch und bei anderen Flitzis. Auf dem Display behält er sein Gesicht.</p><p style="margin:6px 0 0"><a href="/freunde">Lieber selbst zusammenstellen</a></p></div>
 <h2>Wie laut ist Flitzi?</h2><div class="chips" id="ton"></div></section>
 <section class="karte r-ein nurReiter nichtKlasse" id="technik"><a class="zeile nurBoxOs" href="/netz"><span><b>Internet verbinden</b><br><span class="klein" id="wNetz"></span></span><i>&#8250;</i></a><a class="zeile" href="/update"><span><b>Neue Firmware</b><br><span class="klein" id="wFirmware"></span></span><i>&#8250;</i></a><a class="zeile" href="/satelliten"><span><b>Satelliten und Empfang</b><br><span class="klein" id="wOrt"></span></span><i>&#8250;</i></a><a class="zeile" href="/test"><span><b>Selbsttest</b><br><span class="klein">Sind alle Teile da, sitzen die Kabel fest?</span></span><i>&#8250;</i></a></section>
-<section class="karte r-ein nurReiter" id="klasseKarte" hidden><details class="fach" id="klasseFach"><summary><span><h2>Klassen-Modus</h2><span class="klein" id="klasseStand"></span></span></summary><p id="klasseText" style="margin:0 0 10px"></p><div class="chips" id="klasseWahl"></div><div id="teams" hidden><h2 style="margin:18px 0 8px">Welches Team?</h2><div class="chips" id="teamWahl"></div></div></details></section>
+<section class="karte r-ein nurReiter" id="klasseKarte" hidden><details class="fach" id="klasseFach"><summary><span><h2>Klassen-Modus</h2><span class="klein" id="klasseStand"></span></span></summary><p id="klasseText" style="margin:0 0 10px"></p><div class="chips" id="klasseWahl"></div><div id="teams" hidden><h2 style="margin:18px 0 8px">Welches Team?</h2><div class="chips" id="teamWahl"></div></div>
+<div id="empfTeil"><h2 style="margin:18px 0 8px"><label for="empfCode">Code vom Empfangs-Flitzi</label></h2><form id="empfForm"><input type="text" id="empfCode" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Zum Beispiel 3C4D" aria-describedby="empfText"><button>Merken</button></form><p class="klein" id="empfText" role="status"></p><button type="button" class="hell" id="empfWeg" hidden>Nichts mehr schicken</button></div></details></section>
 <section class="karte r-ein nurReiter nichtKlasse"><h2>Aufräumen</h2><p><button type="button" class="weg" id="rekordeWeg">Alle Rekorde löschen</button></p><p><button type="button" class="weg" id="fahrtenWeg">Alle Fahrten löschen</button></p><p class="klein">Abzeichen bleiben immer da.</p></section>
 </main>
 <nav id="reiter" hidden></nav>
@@ -304,13 +316,14 @@ chips($("neben"),g.darf.filter(x=>x[0]!=g.haupt),g.neben,x=>felder(g.haupt,g.neb
 if(s.forschen)forschen(s.forschen);
 $("verweisKarte").classList.toggle("r-los",!!s.wahl&&/Quiz/.test(s.wahl.texte[s.wahl.nr]));
 if(s.ich){const i=$("ichName");if(i!==document.activeElement&&i.dataset.alt!==s.ich.name)i.value=i.dataset.alt=s.ich.name;chips($("ton"),[[0,"aus"],[1,"leise"],[2,"normal"],[3,"laut"]],[s.ich.ton],ton=>post("/ich",{ton}).then(()=>setTimeout(status,260)).catch(()=>{}))}
+$("heisstTeil").hidden=!s.heisst;if(s.heisst){const[name,nummer]=s.heisst,i=$("heisstName");i.placeholder=nummer;if(i!==document.activeElement&&i.dataset.alt!==name)i.value=i.dataset.alt=name;$("heisstTipp").textContent="Ohne Namen heißt er „"+nummer+"“. Nehmt einen Spitznamen für Flitzi, nicht euren eigenen Namen: Andere Flitzis in der Nähe können ihn hören."}
 const a=s.fahrten.anzahl,z=s.netz;$("fahrtenKarte").hidden=false;$("fahrtenLaden").hidden=!a;$("fahrtenWeg").disabled=!a&&!s.fahrten.zu;$("buchLink").hidden=!!s.fahrten.zu;
 $("fahrtenText").textContent=s.fahrten.zu?"Flitzi kann seinen Fahrten-Speicher gerade nicht öffnen. Gelöscht hat er nichts. Schaltet ihn aus und wieder ein. Hilft das auch beim dritten Mal nicht, richtet „Alle Fahrten löschen“ unter „Einstellen“ den Speicher neu ein. Dann sind die Fahrten und „Unsere Lieder“ auf Flitzi weg.":!a?"Noch keine Fahrt gespeichert. Startknopf drücken und losfahren!":(a==1?"1 Fahrt":a+" Fahrten")+" gespeichert ("+s.fahrten.kb+" KB).";
 $("neuKarte").hidden=!z||!z.neu;$("neuText").textContent=z?z.neu:"";
 if(z){const w=Math.max(0,z.fahrten-z.gesendet),k=$("abgleich");$("netzLink").firstChild.textContent=z.id?"Nummer und Zahlenpasswort":"Fahrten auf flitzi.fun";k.hidden=!z.id||!z.wlan;k.disabled=z.arbeitet||z.fragt;
 $("netzText").textContent=!z.id?"Flitzi kann eure Fahrten auch nach flitzi.fun schicken.":z.arbeitet?"Flitzi schickt gerade …":!z.wlan?"Flitzi kennt gerade kein WLAN zu Hause.":(gleicht&&z.meldung&&z.meldung!="Alles geschickt."?z.meldung+" ":"")+(w||z.orden?(w?w==1?"1 Fahrt wartet noch":w+" Fahrten warten noch":"Neue Abzeichen warten noch")+".":"Alles geschickt.")}
 if(document.body.dataset.r=="fahrten"&&geholt!=a)holeFahrten()}
-// Forscher-Modus. an: „Forschen“ ist gewählt, team: 0 zu Hause, sonst Klassen-Modus, nr: dieses Werkzeug misst, ohne: ein Bit je Werkzeug ohne Flitzi, wert: Hertz oder Schlüssel
+// Forscher-Werkzeuge. an: Sie sind gewählt, team: 0 zu Hause, sonst Klassen-Modus, nr: dieses Werkzeug misst, ohne: ein Bit je Werkzeug ohne Flitzi, wert: Hertz oder Schlüssel
 const WERKZEUG=[["Kurve","Der Startknopf hält die Kurve an und zeigt den höchsten und den tiefsten Wert. 1 heißt ganz ruhig."],["Stoppuhr","Startknopf drücken und schaukeln. Nach zehnmal hin und her bleibt sie stehen."],["Winkel","Flitzi flach aufs Brett legen und den Startknopf drücken, dann das Brett heben. Noch ein Druck hält den Winkel fest."],
 ["Ton","Der Startknopf macht den Ton an. Danach wird er mit dem Startknopf um 1 Hertz höher und mit dem Stoppknopf tiefer. Aus geht er, wenn ihr den Startknopf 3 Sekunden haltet. Hört ihr nichts? Dann steht Flitzi unter Einstellen auf „aus“, oder es ist kein Lautsprecher eingebaut."],
 ["Magnet","Der Startknopf stellt auf null. Danach zeigt Flitzi, wie viel Magnetkraft dazukommt, und piepst schneller, je mehr es wird. Dreht ihn dabei nicht: Die Erde ist auch ein Magnet."],
@@ -329,7 +342,13 @@ $("messKarte").hidden=!f.an;const zu=f.an&&!k;if(!zu)wahlAuf=false;$("anderes").
 const ton=f.nr==3,code=f.nr==6;dreher.hidden=!ton&&!code;dreher.children[1].textContent=code?"Schlüssel "+f.wert:f.wert+" Hz";if($("wortForm").hidden==code){$("wortForm").hidden=!code;$("wortText").textContent=""}
 if(f.an){$("allein").hidden=!w;if(w)chips($("alleinWahl"),[[0,"Flitzi und Messung"],[1,"Nur die Messung"]],[f.ohne>>f.nr&1],an=>forsche({ohne:an?f.ohne|1<<f.nr:f.ohne&~(1<<f.nr)}))}
 $("klasseKarte").hidden=false;$("klasseKarte").style.borderColor=k?"#ff7a2f":"";$("klasseStand").textContent=k?"An, Team "+f.team:"Für die Schule. Jetzt aus.";if(k)$("klasseFach").open=true;$("klasseText").textContent=k?"An. Alles andere ist versteckt, nichts geht verloren.":"Für die Schule: Flitzi zeigt nur noch das Forschen. Spiele, Fahrten, Rekorde, Konten und Namen sind solange versteckt. Es geht nichts verloren.";
-chips($("klasseWahl"),[[0,"aus"],[1,"an"]],[+k],an=>{if(an!=k)forsche({team:an})});$("teams").hidden=!k;if(k)chips($("teamWahl"),[1,2,3,4,5,6,7,8,9,10].map(i=>[i,i]),[f.team],team=>forsche({team}))}
+chips($("klasseWahl"),[[0,"aus"],[1,"an"]],[+k],an=>{if(an!=k)forsche({team:an})});$("teams").hidden=!k;if(k)chips($("teamWahl"),[1,2,3,4,5,6,7,8,9,10].map(i=>[i,i]),[f.team],team=>forsche({team}));empfaenger(f)}
+// Der Code vom Empfangs-Flitzi: vier Zeichen, 0 bis 9 und A bis F. Wer O oder I tippt, meint 0 oder 1
+$("empfForm").onsubmit=e=>{e.preventDefault();const c=$("empfCode").value.trim().toUpperCase().replace(/O/g,"0").replace(/[IL]/g,"1");if(!/^[0-9A-F]{4}$/.test(c)||c=="0000"){$("empfText").textContent="Der Code hat vier Zeichen: Ziffern und die Buchstaben A bis F. Er steht auf dem Empfänger und oben auf der Seite am Laptop.";return}
+$("empfCode").blur();forsche({code:c})};
+$("empfWeg").onclick=()=>{$("empfCode").value="";forsche({code:0})};
+function empfaenger(f){const c=f.code?f.code.toString(16).toUpperCase().padStart(4,"0"):"",t=c+f.da,feld=$("empfCode"),k=$("empfTeil");if(k.dataset.t===t)return;k.dataset.t=t;if(document.activeElement!=feld)feld.value=c;$("empfWeg").hidden=!c;
+$("empfText").textContent=!c?"Tippt den Code ein, dann schickt Flitzi seine Messwerte an den Laptop, nur an diesen einen Empfänger.":f.da?"Gefunden! Die Messwerte gehen nur an "+c+".":"Flitzi sucht "+c+" noch. Ist der Empfänger am Laptop angesteckt und in der Nähe?"}
 $("bandAus").onclick=()=>{if(confirm("Klassen-Modus ausschalten? Dann sind Spiele, Fahrten und Namen wieder da."))forsche({team:0})};
 let gleicht=false;   // von Hand abgeglichen, dann auch zeigen, was schiefging
 $("abgleich").onclick=()=>{gleicht=true;$("abgleich").disabled=true;$("netzText").textContent="Flitzi schickt gerade … Das Handy verliert dabei vielleicht kurz die Verbindung.";post("/netz/tun",{art:"senden"}).then(()=>setTimeout(status,900)).catch(async r=>{alert(r.text?await r.text():"Flitzi antwortet nicht. Ist das Handy noch in seinem WLAN?");status()})};
@@ -353,6 +372,14 @@ $("raeumen").onclick=()=>{raeumt=!raeumt;zeigeListe()};
 $("mehrFahrten").onclick=()=>{zeigt+=30;zeigeListe()};
 $("felderAlt").onclick=()=>felder(-1,[]);
 $("ichForm").onsubmit=e=>{e.preventDefault();$("ichName").blur();post("/ich",{name:$("ichName").value}).then(()=>setTimeout(status,260)).catch(()=>{})};
+// ---- Flitzis Aussehen: Beim Tippen zeigt das Bild schon den neuen Flitzi. avatar.js und flitziCode kommen aus dem Seitenkopf
+function zeigeBild(z){$("bild").innerHTML=FlitziAvatar.svg(z,false)}
+if(typeof FlitziAvatar!="undefined"){zeigeBild(FlitziAvatar.ausCode(flitziCode));$("bildTeil").hidden=false}
+function bildSagt(text,gut){$("bildSagt").textContent=text;$("bildSagt").className=gut?"ok":"fehler"}
+$("bildCode").oninput=()=>{const z=FlitziAvatar.ausCode($("bildCode").value);bildSagt(z?"So sieht er dann aus. Jetzt noch auf „Merken“ tippen.":"",true);if(z)zeigeBild(z)};
+$("bildForm").onsubmit=e=>{e.preventDefault();const z=FlitziAvatar.ausCode($("bildCode").value);if(!z)return bildSagt("Der Code hat 11 Ziffern. Bitte noch einmal schauen.");
+$("bildCode").blur();post("/freunde/ich?code="+FlitziAvatar.code(z)).then(()=>{$("bildCode").value="";flitziCode=FlitziAvatar.code(z);zeigeKopf();zeigeBild(z);bildSagt("Gemerkt.",true)}).catch(()=>bildSagt("Flitzi hat es nicht gehört. Bitte noch einmal."))};
+$("heisstForm").onsubmit=e=>{e.preventDefault();$("heisstName").blur();post("/freunde/name",{name:$("heisstName").value}).then(()=>setTimeout(status,260)).catch(()=>{})};
 const nichtGeloescht=async r=>alert(r.text?await r.text():"Flitzi antwortet nicht. Ist das Handy noch im WLAN „Flitzi“?");
 $("rekordeWeg").onclick=()=>{if(confirm("Wirklich die Rekorde von allen Aktivitäten löschen?"))amKnopf(4,()=>post("/rekorde/loeschen")).then(()=>setTimeout(status,260)).catch(nichtGeloescht)};
 $("fahrtenWeg").onclick=()=>{if(confirm(lage.fahrten.zu?"Den Speicher neu einrichten? Alle Fahrten und „Unsere Lieder“ auf Flitzi sind dann weg. Danach startet er neu.":"Wirklich alle Fahrten löschen? Vorher herunterladen, sonst sind sie weg."))amKnopf(2,()=>post("/fahrten/loeschen")).then(()=>{geholt=-1;setTimeout(status,320)}).catch(nichtGeloescht)};
@@ -360,7 +387,7 @@ let sucht=false;
 function suche(an){sucht=an;document.getElementById("sucheKarte").hidden=false;document.getElementById("sucheText").hidden=!an;const b=document.getElementById("suche");b.textContent=an?"Gefunden!":"Flitzi suchen";b.classList.toggle("hell",!an)}
 const REGEL={"17":"Setzt euch in einen Kreis, drückt den Startknopf und gebt Flitzi schnell weiter. Nicht werfen!","18":"Flitzi piept eure Lieder. Wer eins erkennt, drückt den Startknopf.","19":"Der Startknopf startet das Ticken, noch einmal drücken stoppt es.","20":"Startknopf drücken, wenn das Auto über die Startlinie fährt, und noch einmal im Ziel.","21":"Haltet Flitzi flach wie einen Löffel und geht los. Schafft das Ei 30 Schritte?","22":"Startknopf drücken und tanzen. Ist die Musik aus, haltet ganz still.","23":"Ein Kind nimmt den Stoppknopf, eins den Startknopf. Nach dem Piep schnell drücken!","24":"Schaut euch die Bewegungen an und macht sie in derselben Reihenfolge nach.","25":"Merkt euch auf einer Wiese vier Ecken. Flitzi ruft eine, ihr rennt hin.","26":"Kippt Flitzi, bis die Kugel bei der Fahne ist.","27":"Der Startknopf zeigt das nächste Bild. Das Wetter schaltet ihr unter „Internet verbinden“ ein."};   // ein Satz zum gewählten Spiel, die ganzen Regeln stehen auf flitzi.fun
 let bilderDa=false,alleDa=false,sterne=false;
-const ganzHinten=t=>t=="Forschen"?3:t.endsWith("=Wetter")?2:t=="Schatzsuche"?1:0;
+const ganzHinten=t=>t=="Forscher-Werkzeuge"?3:t.endsWith("=Wetter")?2:t=="Schatzsuche"?1:0;
 function wahl(w){if(!w)return;const k=document.getElementById("wahl");
 if(!k.children.length){document.getElementById("wahlFrage").textContent=w.frage;const folge=w.texte.map((t,i)=>[t,i]).sort((a,b)=>ganzHinten(a[0])-ganzHinten(b[0]));   // die Schatzsuche steht hinter den Spielen, behält aber ihre Nummer
 folge.forEach(([t,i])=>{const g=/^=(.+?)=(.+)/.exec(t);if(g){const h=document.createElement("h3");h.textContent=g[1];k.append(h);t=g[2]}const b=document.createElement("button"),s=document.createElement("span");b.type="button";b.dataset.nr=i;s.textContent=t;b.append(s);
@@ -518,6 +545,13 @@ inline String seite(const char* titel, bool start, const char* inhalt) {
   s += F("\">");
   s += F("<script>const EINFACH=document.body.classList.contains(\"einfach\")</script><header>");
   s += FPSTR(FLITZI_SVG);
+  if (!aussehen.isEmpty()) {
+    s += F("<script src=\"/avatar.js\"></script><script>let flitziCode=\"");
+    s += aussehen;
+    s += F("\";");
+    s += FPSTR(KOPF_JS);
+    s += F("</script>");
+  }
   s += F("<div><h1>");
   s += start ? "Flitzi" : titel;
   s += F("</h1><p>");
@@ -586,7 +620,7 @@ inline void statusSenden() {
   xSemaphoreGive(sperre);
   s += "]";
   if (fahrtenFs) s += ",\"fahrten\":{\"anzahl\":" + String(klasse ? 0 : fahrtenAnzahl) + ",\"kb\":" + String(klasse ? 0 : fahrtenKB) + (fahrtenZu ? ",\"zu\":1}" : "}");
-  if (forschAn >= 0) s += ",\"forschen\":{\"an\":" + String((int)forschAn) + ",\"team\":" + String((int)forschTeam) + ",\"nr\":" + String((int)forschNr) + ",\"ohne\":" + String((int)forschOhne) + ",\"wert\":" + String((int)forschWert) + "}";
+  if (forschAn >= 0) s += ",\"forschen\":{\"an\":" + String((int)forschAn) + ",\"team\":" + String((int)forschTeam) + ",\"nr\":" + String((int)forschNr) + ",\"ohne\":" + String((int)forschOhne) + ",\"wert\":" + String((int)forschWert) + ",\"code\":" + String((int)empfaengerCode) + ",\"da\":" + String((int)empfaengerDa) + "}";
   if (suchbar) s += sucheAn ? ",\"suche\":true" : ",\"suche\":false";
   if (verweisPfad) s += ",\"verweis\":[" + json(verweisText) + "," + json(verweisInfo) + "," + json(verweisPfad) + "]";
   if (schatzDa >= 0) {
@@ -604,6 +638,7 @@ inline void statusSenden() {
   if (mehrStatus && !klasse) s += mehrStatus();
   xSemaphoreTake(sperre, portMAX_DELAY);
   if (!felderText.isEmpty()) s += ",\"felder\":" + felderText;
+  if (!flitziNummer.isEmpty() && !klasse) s += ",\"heisst\":[" + json(flitziName) + "," + json(flitziNummer) + "]";
   if (ichTon >= 0) s += ",\"ich\":{\"name\":" + json(klasse ? String() : ichName) + ",\"ton\":" + String(ichTon) + "}";
   xSemaphoreGive(sperre);
   xSemaphoreTake(sperre, portMAX_DELAY);
@@ -780,6 +815,7 @@ inline void start(int nr, const char* titel) {
     if (server.hasArg("team")) teamWunsch = server.arg("team").toInt();
     if (server.hasArg("nr")) werkzeugWunsch = server.arg("nr").toInt();
     if (server.hasArg("ohne")) ohneWunsch = server.arg("ohne").toInt() & 255;
+    if (server.hasArg("code")) empfaengerWunsch = strtoul(server.arg("code").c_str(), nullptr, 16) & 0xFFFF;
     if (server.hasArg("dreh")) drehWunsch = drehWunsch + (server.arg("dreh").toInt() < 0 ? -1 : 1);
     if (server.hasArg("wort")) { xSemaphoreTake(sperre, portMAX_DELAY); wortWunsch = server.arg("wort").substring(0, 48); xSemaphoreGive(sperre); }
     server.send(204);
@@ -966,12 +1002,14 @@ inline bool neuesAllein(int& art, int& an) {
   return true;
 }
 inline bool neuerSitz(int& an) { if (intern::sitzWunsch < 0) return false; an = intern::sitzWunsch; intern::sitzWunsch = -1; return true; }
-// Forscher-Modus. an: „Forschen“ ist gewählt, team: 0 zu Hause, sonst Klassen-Modus, nr: das Werkzeug, -1: noch keins, ohne: ein Bit je Werkzeug ohne Flitzi, wert: Hertz oder Schlüssel
+// Forscher-Werkzeuge. an: Sie sind gewählt, team: 0 zu Hause, sonst Klassen-Modus, nr: das Werkzeug, -1: noch keins, ohne: ein Bit je Werkzeug ohne Flitzi, wert: Hertz oder Schlüssel
 inline void forschen(bool an, int team, int nr, int ohne, int wert) { intern::forschWert = wert; intern::forschTeam = team; intern::forschNr = nr; intern::forschOhne = ohne; intern::forschAn = an; }
 inline bool wunschDa(volatile int& wunsch, int& wert) { if (wunsch < 0) return false; wert = wunsch; wunsch = -1; return true; }
 inline bool neueKlasse(int& team) { return wunschDa(intern::teamWunsch, team); }
 inline bool neuesWerkzeug(int& nr) { return wunschDa(intern::werkzeugWunsch, nr); }
 inline bool neuesOhneFlitzi(int& bits) { return wunschDa(intern::ohneWunsch, bits); }
+inline bool neuerEmpfaenger(int& code) { return wunschDa(intern::empfaengerWunsch, code); }
+inline void empfaenger(int code, bool da) { intern::empfaengerCode = code; intern::empfaengerDa = da; }   // steht am Handy beim Klassen-Modus
 inline bool gedreht(int& um) { um = intern::drehWunsch; intern::drehWunsch = 0; return um; }
 inline bool neuesWort(String& wort) {
   if (!intern::sperre) return false;
@@ -1010,6 +1048,7 @@ inline void knopfGedrueckt() { intern::erlaubtArt = intern::knopfArt; intern::er
 inline void suchen() { intern::suchbar = true; }
 inline bool gesucht() { return intern::sucheAn; }
 inline void gefunden() { intern::sucheAn = false; }
+inline void rufen() { intern::sucheAn = intern::suchbar; }     // jemand sucht ihn über Funk, siehe FlitziSuchruf.h
 
 // Zeigt auf der Startseite eine Karte mit Knopf zu einer eigenen Seite, zum Beispiel aus FlitziListe.h
 inline void verweis(const char* text, const char* pfad, const char* info) { intern::verweisText = text; intern::verweisInfo = info; intern::verweisPfad = pfad; }
@@ -1033,6 +1072,16 @@ inline bool neuerSchatz(double& lat, double& lon) {
 
 // Zeigt auf der Startseite „Flitzi-Freunde“ mit der Zahl der getroffenen Flitzis. Ruft FlitziFreunde.h auf.
 inline void freunde(int zahl) { intern::freundeZahl = zahl; }
+
+// Zeigt unter „Einstellen“ das Feld für den Namen vom Flitzi. nummer steht da, solange er keinen hat. Ruft FlitziFreunde.h auf, auch schon vor start().
+inline void heisst(const String& name, const String& nummer) {
+  if (intern::sperre) xSemaphoreTake(intern::sperre, portMAX_DELAY);
+  intern::flitziName = name; intern::flitziNummer = nummer;
+  if (intern::sperre) xSemaphoreGive(intern::sperre);
+}
+
+// Der Flitzi-Code für den Kopf oben auf den Seiten. Ruft FlitziFreunde.h auf, auch schon vor start(). Danach nur aus der Handy-Seite heraus
+inline void siehtAus(const String& code) { intern::aussehen = code; }
 
 // Zeigt auf der Startseite „Eure Abzeichen“. hat: ein Bit für jedes Abzeichen aus FlitziAbzeichen.h.
 inline void abzeichen(uint64_t hat) { intern::abzeichenHat = hat; intern::abzeichenDa = true; }

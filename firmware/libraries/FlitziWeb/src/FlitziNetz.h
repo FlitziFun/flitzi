@@ -52,6 +52,13 @@ namespace intern {
 static const size_t FAHRT_MAX = 1000000;               // größer nimmt der Server nicht
 static const unsigned long MINUTE = 60000UL;
 
+// Gemessen wird die vergangene Zeit, nicht ein Termin: Ein alter Termin gälte nach knapp 25 Tagen ohne Neustart wieder als Zukunft.
+struct Wartezeit {
+  unsigned long seit, dauer;
+  void beginne(unsigned long d) { seit = millis(); dauer = d; }
+  bool vorbei() const { return millis() - seit >= dauer; }
+};
+
 struct Auftrag { String art, wlan, wlanPw, pin, id; };
 
 static SemaphoreHandle_t sperre = nullptr;             // für die Texte hier
@@ -64,7 +71,8 @@ static volatile bool fragt = false, arbeitet = false, ruhig = false, sucht = fal
 static volatile size_t ende = 0;                       // so weit ist die Datei fertig geschrieben
 static size_t gesendetBis = 0;                         // bis hierher ist alles geschickt
 static int gesendet = 0;
-static unsigned long fragtSeit = 0, naechstes = MINUTE;
+static unsigned long fragtSeit = 0;
+static Wartezeit sendePause = {0, MINUTE};            // vorher schickt er nichts von allein
 static String neu;                                     // „Version 1.0, Build 370 vom 26.12.2026“, wenn es auf flitzi.fun etwas Neueres gibt
 static bool nachgesehen = false;                       // einmal nach jedem Einschalten
 static volatile bool daheim = false, wach = true;      // daheim: auf Wunsch auch im WLAN zu Hause erreichbar
@@ -121,7 +129,8 @@ inline void trenne() {
 }
 
 // Darf er im WLAN zu Hause bleiben? Wer die Seite offen hat, dem läuft er nicht weg, auch wenn er einschläft.
-inline bool bleibt() { return daheim && wlan.length() && (wach || (besuch && millis() - besuch < MINUTE)); }
+// Im Klassen-Modus nie: Zu Hause funkt er auf einem anderen Kanal, und der Empfangs-Flitzi hört ihn nicht.
+inline bool bleibt() { return FlitziWeb::intern::forschTeam <= 0 && daheim && wlan.length() && (wach || (besuch && millis() - besuch < MINUTE)); }
 inline void bleibeDa() {
   if (!bleibt() || WiFi.status() != WL_CONNECTED || WiFi.SSID() != wlan) return trenne();   // am Hotspot bleibt er nie
   if (!mdns && (mdns = MDNS.begin("flitzi"))) MDNS.addService("http", "tcp", 80);
@@ -171,23 +180,27 @@ struct Leitung {
 };
 
 inline uint64_t gemeldet = 0;                          // diese Abzeichen kennt flitzi.fun schon
-inline unsigned long abzeichenAb = 0;
+inline Wartezeit abzeichenPause = {0, 0};
 inline bool abzeichenNeu() { return FlitziWeb::intern::abzeichenDa && (FlitziWeb::intern::abzeichenHat & ~gemeldet); }
-inline bool abzeichenOffen() { return abzeichenNeu() && (long)(millis() - abzeichenAb) > 0; }
+inline bool abzeichenOffen() { return abzeichenNeu() && abzeichenPause.vorbei(); }
 inline void merkeStand() { ablage.putUInt("bis", gesendetBis); ablage.putInt("zahl", gesendet); }
 
 inline void sendeFahrten(Leitung& l) {
   int neu = 0;
   while (ruhig && !FlitziWeb::intern::fahrtenLoeschen) {
     int code = 0;
+    bool lesefehler = false;
     {
       Halt h(dateiSperre);
       size_t bis = ende, a = 0, b = 0;
       if (gesendetBis > bis) { gesendetBis = 0; gesendet = 0; }
       File f = dateien->open(pfad, "r");
-      if (!f || !FlitziFahrten::naechsteFahrt(f, gesendetBis, bis, a, b)) { if (f) f.close(); break; }
-      if (b - a <= FAHRT_MAX && f.seek(a)) code = l.schicke("/api/fahrten", "", &f, b - a);
-      else code = 413;
+      if (!f) break;
+      bool gefunden = FlitziFahrten::naechsteFahrt(f, gesendetBis, bis, a, b, &lesefehler);
+      if (!gefunden && !lesefehler) { f.close(); break; }   // alles geschickt
+      if (gefunden && b - a > FAHRT_MAX) code = 413;
+      else if (gefunden && f.seek(a)) code = l.schicke("/api/fahrten", "", &f, b - a);
+      else lesefehler = true;                          // der Stand bleibt, beim nächsten Mal noch einmal
       f.close();
       if (code == 200 || code == 201 || code == 400 || code == 413) {   // angekommen, oder der Server kann nichts damit anfangen
         gesendetBis = b; gesendet++;
@@ -199,8 +212,8 @@ inline void sendeFahrten(Leitung& l) {
     if (code == 401) {                                 // auf flitzi.fun gelöscht oder mit einem anderen Flitzi verbunden
       { Halt h(sperre); id = ""; schluessel = ""; ablage.remove("id"); ablage.remove("key"); }
       sagen("Auf flitzi.fun gibt es diesen Flitzi nicht mehr. Richtet ihn neu ein, wenn ihr wollt.");
-    } else sagen(l.fehler(code));
-    naechstes = millis() + 30 * MINUTE;
+    } else sagen(lesefehler ? String("Ich kann eine Fahrt gerade nicht lesen. Ich versuche es später noch einmal.") : l.fehler(code));
+    sendePause.beginne(30 * MINUTE);
     return;
   }
   if (abzeichenOffen()) {                              // auch die von gelöschten Fahrten; der Server behält jedes, das er einmal bekam
@@ -208,7 +221,7 @@ inline void sendeFahrten(Leitung& l) {
     int code = l.schicke("/api/abzeichen", "{\"abzeichen\":" + String((unsigned long long)alle) + "}");
     if (code == 200) { gemeldet = alle; ablage.putULong64("abz64", alle); }
     else {                                             // nicht schlimm, später noch einmal
-      abzeichenAb = millis() + 60 * MINUTE;
+      abzeichenPause.beginne(60 * MINUTE);
       return sagen("Die Abzeichen kommen auf flitzi.fun gerade nicht an. Ich versuche es später noch einmal.");
     }
   }
@@ -339,7 +352,7 @@ inline void mache(Auftrag t) {
   bool nurHeim = neuesWlan || t.art == "nachsehen" || t.art == "besuch" || t.art == "daheim" || t.art == "senden0" || !wlan2.length();
   if (!verbinde(name, pw) && (nurHeim || !verbinde(wlan2, wlan2Pw))) {
     trenne();
-    if (t.art != "wetter") naechstes = millis() + 10 * MINUTE;
+    if (t.art != "wetter") sendePause.beginne(10 * MINUTE);
     prozent = -1;
     if (t.art == "daheim") sagen("Eingeschaltet. Gerade komme ich nicht ins WLAN „" + name + "“, ich versuche es später noch einmal.");
     else if (t.art == "wetterAn") sagen("Eingeschaltet. Gerade komme ich nicht ins WLAN, ich versuche es später noch einmal.");
@@ -408,7 +421,7 @@ inline void schritt() {
     if (fragt && millis() - fragtSeit > MINUTE) { fragt = false; wartend = Auftrag(); meldung = "Niemand hat den Startknopf gedrückt. Bitte noch einmal."; }
     t = auftrag; auftrag = Auftrag();
     if (!t.art.length() && id.length() && wlan.length() && (etwasOffen() || abzeichenOffen()) && ruhig && !WiFi.softAPgetStationNum()
-        && (long)(millis() - naechstes) > 0) { t.art = "senden0"; naechstes = millis() + MINUTE; }
+        && sendePause.vorbei()) { t.art = "senden0"; sendePause.beginne(MINUTE); }
     static unsigned long schauAb = 2 * MINUTE;         // klappt es nicht, erst nach 6 Stunden wieder: draußen gibt es das WLAN nicht
     if (!t.art.length() && FLITZI_BUILD && !nachgesehen && wlan.length() && ruhig && !fragt && !WiFi.softAPgetStationNum()
         && (long)(millis() - schauAb) > 0) { t.art = "nachsehen"; schauAb = millis() + 360 * MINUTE; }
@@ -540,7 +553,7 @@ inline void tunSeite() {
   if (arbeitet || auftrag.art.length()) return nein("Moment, Flitzi ist noch beschäftigt.");
   if (t.art == "senden") {
     if (!id.length()) return nein("Flitzi hat noch keine Nummer.");
-    abzeichenAb = millis() - 1;                        // von Hand: auch die Abzeichen sofort noch einmal
+    abzeichenPause.beginne(0);                         // von Hand: auch die Abzeichen sofort noch einmal
     auftrag = t;
     s.send(204);
     return;

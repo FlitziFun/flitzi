@@ -9,14 +9,17 @@
 
 namespace FlitziFahrten {
 // Sucht ab „von“ die nächste Fahrt: Sie beginnt mit einer Zeile „F,“ und endet nach „E,“ oder vor der nächsten Fahrt
-// (wenn mittendrin der Strom weg war).
-inline bool naechsteFahrt(File& f, size_t von, size_t bis, size_t& a, size_t& b) {
+// (wenn mittendrin der Strom weg war). Bricht das Lesen ab, gilt nichts als gefunden und „lesefehler“ wird wahr: Der Rest
+// der Datei darf dann nicht als eine einzige Fahrt gelten.
+inline bool naechsteFahrt(File& f, size_t von, size_t bis, size_t& a, size_t& b, bool* lesefehler = nullptr) {
   uint8_t stueck[256];
   bool anfang = true, drin = false, letzte = false;
-  if (!f.seek(von)) return false;
+  auto kaputt = [&] { if (lesefehler) *lesefehler = true; return false; };
+  if (lesefehler) *lesefehler = false;
+  if (!f.seek(von)) return kaputt();
   for (size_t p = von; p < bis;) {
     size_t n = f.read(stueck, std::min(sizeof stueck, bis - p));
-    if (!n || n > sizeof stueck) break;
+    if (!n || n > sizeof stueck) return kaputt();
     for (size_t i = 0; i < n; i++, p++) {
       char c = stueck[i];
       if (anfang && c == 'F') {                        // „F,…“ oder „FLITZI-FAHRTEN 1“

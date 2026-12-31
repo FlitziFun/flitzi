@@ -4,7 +4,7 @@
 //   if (!FlitziSinne::start(bno)) …            // Sensor suchen; false: keiner da. start(bno, true): meldet auch die Drehung
 //   while (FlitziSinne::fuehlt(bno, wert)) …   // statt bno.getSensorEvent(&wert)
 //   FlitziSinne::schweigt()                    // true: Der Sensor meldet sich nicht mehr, FlitziSinne startet ihn von selbst neu
-//   FlitziSinne::magnet(bno, true);            // misst auch Magnetkraft, für den Forscher-Modus
+//   FlitziSinne::magnet(bno, true);            // misst auch Magnetkraft, für die Forscher-Werkzeuge
 //   FlitziSinne::hoere(gps);                   // nach gps.encode(…), einmal pro loop()
 //   FlitziSinne::tempo   // km/h, 0 ohne aktuellen Empfang oder wenn nur das GPS zappelt: für Nadel und Gesicht
 //   FlitziSinne::sicher  // km/h, auf das man sich verlassen kann: für Top und Rekord

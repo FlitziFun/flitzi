@@ -1,4 +1,4 @@
-// FlitziMessen: die Rechnung hinter dem Forscher-Modus. Kennt kein Display und keine Knöpfe, lässt sich also am Computer prüfen.
+// FlitziMessen: die Rechnung hinter den Forscher-Werkzeugen. Kennt kein Display und keine Knöpfe, lässt sich also am Computer prüfen.
 //
 //   Kurve:     wie stark es gerade drückt. 1 heißt ganz ruhig, 0 schwerelos, 2 doppelt so schwer
 //   Schaukel:  stoppt zehnmal hin und her. Los geht es, sobald es schaukelt
@@ -27,7 +27,8 @@ class Kurve {
 
  public:
   float hoch = 1, tief = 1;                                  // seit neu()
-  void neu() { naechste = voll = 0; leer = true; hoch = tief = 1; anfang = true; }
+  uint32_t alle = 0;                                         // so viele Spalten gab es seit neu(), auch die nicht mehr sichtbaren
+  void neu() { naechste = voll = 0; alle = 0; leer = true; hoch = tief = 1; anfang = true; }
   void fuehle(float g, uint32_t ms) {
     float w = g / SCHWERE;
     if (anfang) { hoch = tief = w; anfang = false; ab = ms; }
@@ -41,6 +42,7 @@ class Kurve {
     oben[naechste] = o; unten[naechste] = u;
     naechste = (naechste + 1) % SPALTEN;
     if (voll < SPALTEN) voll++;
+    alle++;
   }
   int anzahl(int platz) const { return voll < platz ? voll : platz; }
   // her: 0 ist die neueste Spalte

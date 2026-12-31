@@ -86,13 +86,16 @@ template <class D> void bildchen(D& d, int nr, uint32_t ms) {
   }
   else FlitziGesicht::kopf(d, ms, 24, 35, 0.6f, 0);
 }
+// Unten steht abwechselnd, was die Knöpfe tun und wie man wieder ins Hauptmenü kommt. In der Klasse geht das nur am Handy.
 template <class D> void zeichneWahl(D& d, uint32_t ms, bool nurEinKnopf) {
-  balken(d, "Forschen");
+  balken(d, team ? "Werkzeuge" : "Forscher-Werkzeuge");
   bildchen(d, dran, ms);
   d.setFont(u8g2_font_helvB10_tf); mitte(d, 84, 33, NAME[dran]);
   for (int i = 0, n = plaetze(); i < n; i++) { int x = 84 - (n - 1) * 7 / 2 + i * 7; if (i == dran) d.drawDisc(x, 42, 2); else d.drawPixel(x, 42); }
   d.setFont(u8g2_font_5x7_tf);
-  if (nurEinKnopf) mitte(d, 64, 62, "Knopf: weiter"); else knoepfe(d, "weiter", "los");
+  if (!team && (ms / 2500) & 1) mitte(d, 64, 62, nurEinKnopf ? "3 Sekunden: zurück" : "Start lang: zurück");
+  else if (nurEinKnopf) mitte(d, 64, 62, "Knopf: weiter");
+  else knoepfe(d, "weiter", "los");
 }
 
 // links: wo die Messung anfängt, 0 oder neben Flitzi. m: ihre Mitte

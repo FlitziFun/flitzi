@@ -1,5 +1,27 @@
 # Was ist neu?
 
+## Version 1.4 vom 30.12.2026
+
+- **Messwerte am Laptop:** Habt ihr einen Empfangs-Flitzi? Tippt seinen Code beim Klassen-Modus ein. Dann schickt Flitzi bei zwölf Experimenten seine Messwerte an den Laptop, nur an diesen einen Empfänger.
+- **Euer Flitzi im Logbuch:** Habt ihr euren Flitzi gestaltet, steht er jetzt auch in Flitzis Logbuch am Handy so da.
+
+## Version 1.3 vom 30.12.2026
+
+- **So sieht euer Flitzi aus:** Den Flitzi-Code von flitzi.fun tippt ihr jetzt unter „Einstellen“ ein. So schaut er dann oben auf seiner Handy-Seite heraus.
+- **Gepunktetes Wetter:** Bei Temperatur und Luftdruck ist die Vorhersage jetzt eine gepunktete Linie.
+
+## Version 1.2 vom 30.12.2026
+
+- **Ein Name für Flitzi:** Unter „Einstellen“ könnt ihr eurem Flitzi einen Spitznamen geben. Ohne Namen heißt er wie seine Nummer.
+- **Wo bist du?** Hat sich Flitzi versteckt, lässt ihn der Empfangs-Flitzi am Laptop piepen. Mit dem Startknopf ist er wieder still.
+- **Forscher-Werkzeuge:** So heißt „Forschen“ jetzt auch auf Flitzis Display. Im Klassen-Modus sagt Flitzi dem Empfänger seine Teamnummer.
+- **Schneller zurück:** Haltet in den Forscher-Werkzeugen den Startknopf 3 Sekunden, dann seid ihr wieder im Hauptmenü. Das steht jetzt auch auf dem Display.
+
+**Repariert**
+
+- Im Klassen-Modus bleibt Flitzi nicht mehr im WLAN zu Hause. So hört ihn der Empfangs-Flitzi ohne Lücken.
+- Fahrten und Abzeichen schicken klappt auch, wenn Flitzi lange nicht aus war oder beim Lesen einmal etwas schiefgeht.
+
 ## Version 1.1 vom 29.12.2026
 
 - Auf dem iPad und auf anderen großen Bildschirmen seht ihr Flitzis Display immer neben seiner Seite. So könnt ihr ihn auch von dort bedienen.

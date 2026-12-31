@@ -1,6 +1,6 @@
-// FlitziForschen: der Forscher-Modus. Sieben Werkzeuge für Experimente: Kurve, Stoppuhr, Winkel, Ton, Magnet, Funk und Geheimcode.
+// FlitziForschen: die Forscher-Werkzeuge. Sieben für Experimente: Kurve, Stoppuhr, Winkel, Ton, Magnet, Funk und Geheimcode.
 //
-//   FlitziForschen::an();  FlitziForschen::aus();          // „Forschen“ gewählt oder verlassen
+//   FlitziForschen::an();  FlitziForschen::aus();          // gewählt oder verlassen
 //   FlitziForschen::klasse(4);                             // Klassen-Modus für Team 4, 0: zu Hause
 //   FlitziForschen::fuehle(ax, ay, az, ms);                // jeder Wert mit Schwerkraft
 //   FlitziForschen::drehe(x, y, z, ms);                    // jede Drehung (rad/s)
@@ -8,9 +8,11 @@
 //   FlitziForschen::hoere(id, dbm, ms);                    // solange braucht() FUNK ist
 //   FlitziForschen::nachricht("IOLWCL", team);             // solange braucht() CODE ist
 //   FlitziForschen::startknopf(ms);  FlitziForschen::stoppknopf(ms);  FlitziForschen::zurueck(ms);
+//   int32_t w[10]; int n = FlitziForschen::werte(w, ms);   // die Messwerte für den Empfangs-Flitzi, 0: gerade gibt es keine
+//   if (FlitziForschen::neuesErgebnis()) …               // einmal, wenn eine Messung fest ist
 //   switch (FlitziForschen::weiter(ms, nurEinKnopf)) …     // in loop(): was gerade passiert ist
 //
-// Zuerst sucht man ein Werkzeug aus: ■ blättert, ▶ legt los. Beim Messen hält ▶ an oder fängt neu an, ■ geht zurück.
+// Zuerst sucht man ein Werkzeug aus: ■ blättert, ▶ legt los, ▶ 3 Sekunden halten führt ins Hauptmenü. Beim Messen hält ▶ an oder fängt neu an, ■ geht zurück.
 // Beim Ton machen die Knöpfe höher und tiefer, zurück geht es, wenn man ▶ 3 Sekunden hält.
 // Mit nur einem Knopf blättert er, nach 5 Sekunden geht es los, und 3 Sekunden halten geht zurück.
 // Nichts davon kommt ins Logbuch. Die Rechnung steht in FlitziMessen.h, das Bild in FlitziForscherBild.h.
@@ -21,7 +23,7 @@ namespace FlitziForschen {
 enum Werkzeug { KURVE, STOPPUHR, WINKEL, TON, MAGNET, FUNK, CODE, WERKZEUGE };   // die Nummern stehen im Speicher und in FlitziWeb.h
 enum Schritt { WAHL, BEREIT, MISST, FEST };                  // BEREIT: Stoppuhr, Winkel und Ton warten auf ▶
 enum Ereignis { NICHTS, SCHWINGT, GEZAEHLT, FERTIG, AUFHOEREN, NAEHER, POST };   // NAEHER: der Magnet lässt ihn piepsen
-static const char* const NAME[] = {"Kurve", "Stoppuhr", "Winkel", "Ton", "Magnet", "Funk", "Geheimcode", "Aufhören"};
+static const char* const NAME[] = {"Kurve", "Stoppuhr", "Winkel", "Ton", "Magnet", "Funk", "Geheimcode", "Zurück"};
 static const uint32_t VON_SELBST = 5000;                     // mit nur einem Knopf: So lange nichts gedrückt, dann geht es los
 static const uint32_t WACH = 30 * 60000UL;                   // so lange misst er, ohne einzuschlafen
 static const uint32_t TON_LANG = 5 * 60000UL;                // dann ist von selbst Ruhe, falls ihn jemand vergisst
@@ -29,7 +31,7 @@ static const uint32_t KNOBELN = 20000;                       // so lange bleibt 
 static const int TIEFSTER = 420, HOECHSTER = 460;            // Hertz. Weiter weg vom a wummert es nicht mehr, es klingt nur schief
 
 namespace intern {
-static int dran = KURVE, team = 0;                           // dran: dieses Werkzeug, auch der Platz „Aufhören“
+static int dran = KURVE, team = 0;                           // dran: dieses Werkzeug, auch der Platz „Zurück“
 static Schritt stand = WAHL;
 static uint32_t seit = 0;                                    // letzter Druck oder letzter Wechsel
 static uint8_t ohne = 0;                                     // ein Bit je Werkzeug: Flitzi ist ausgeblendet
@@ -46,8 +48,9 @@ static Nachricht nachricht = {}, neue = {};                  // neue: wartet, bi
 static bool neueDa = false;
 static uint32_t geknobelt = 0, geschickt = 0;
 
-inline int plaetze() { return team ? WERKZEUGE : WERKZEUGE + 1; }   // in der Klasse gibt es kein „Aufhören“
-inline void geheZu(Schritt s, uint32_t ms) { stand = s; seit = ms; }
+inline int plaetze() { return team ? WERKZEUGE : WERKZEUGE + 1; }   // in der Klasse gibt es kein „Zurück“
+static bool ergebnis = false;                                // gerade fest geworden
+inline void geheZu(Schritt s, uint32_t ms) { ergebnis = s == FEST; stand = s; seit = ms; }
 inline void oeffne(uint32_t ms) {
   if (dran == WERKZEUGE) { schluss = true; return; }
   if (dran == KURVE) kurve.neu();
@@ -125,6 +128,40 @@ inline void nachricht(const char* text, int team) {
   intern::neue.team = team; intern::neueDa = intern::neue.text[0];
 }
 inline void geschickt(uint32_t ms) { intern::geschickt = ms ? ms : 1; }
+
+inline bool neuesErgebnis() { bool ja = intern::ergebnis; intern::ergebnis = false; return ja; }
+namespace intern {
+// Höchster und tiefster Wert, beim Messen dahinter die letzten vier Spalten. Vorher sind nicht genug neue da: 0
+inline int kurvenwerte(int32_t* w) {
+  static const int SCHUB = 4;
+  static uint32_t verschickt = 0;
+  auto tausendstel = [](float g) { return (int32_t)lroundf(g * 1000); };
+  w[0] = tausendstel(kurve.hoch); w[1] = tausendstel(kurve.tief);
+  if (stand == FEST) return 2;
+  if (kurve.alle < verschickt) verschickt = 0;               // die Kurve hat neu angefangen
+  if (kurve.alle - verschickt < SCHUB) return 0;
+  verschickt = kurve.alle;
+  for (int i = 0; i < SCHUB; i++) {
+    float tief, hoch;
+    kurve.spalte(SCHUB - 1 - i, tief, hoch);
+    w[2 + 2 * i] = tausendstel(tief); w[3 + 2 * i] = tausendstel(hoch);
+  }
+  return 2 + 2 * SCHUB;
+}
+}  // namespace intern
+// Was die Zahlen bedeuten, steht in FlitziMesspost.h
+inline int werte(int32_t* w, uint32_t ms) {
+  using namespace intern;
+  if (stand != MISST && stand != FEST) return 0;
+  switch (dran) {
+    case KURVE: return kurvenwerte(w);
+    case STOPPUHR: w[0] = uhr.zahl() < 0 ? 0 : uhr.zahl(); w[1] = uhr.zahl() < 0 ? 0 : uhr.dauer(ms); w[2] = lroundf(uhr.einmal()); return 3;
+    case WINKEL: w[0] = winkel.grad(); return 1;
+    case MAGNET: w[0] = magnet.wert(); w[1] = magnet.zuStark(); return magnet.da(ms) ? 2 : 0;
+    case FUNK: w[0] = funk.da(ms) ? funk.dbm() : 0; w[1] = funk.da(ms); return 2;
+    default: return 0;                                       // der Ton und der Geheimcode messen nichts
+  }
+}
 
 namespace intern {
 inline Ereignis magnetPiept(uint32_t ms) {

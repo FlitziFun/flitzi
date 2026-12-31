@@ -32,7 +32,7 @@
 #include <FlitziDuell.h>     // Knopf-Duell: Wer drückt nach dem Piep zuerst?
 #include <FlitziSagt.h>      // Flitzi sagt: Bewegungen merken und nachmachen
 #include <FlitziEcken.h>     // Eckenjagd: Flitzi ruft eine Ecke, ihr rennt hin
-#include <FlitziForscherBild.h> // Forscher-Modus: Messwerkzeuge für Experimente
+#include <FlitziForscherBild.h> // Forscher-Werkzeuge: für Experimente
 #include <FlitziWetter.h>    // Tipp zum Wetter, Sonne, Temperatur und Luftdruck
 #include <FlitziLiebling.h>  // durch welche Aktivitäten man am Gerät blättert
 #include <FlitziKugel.h>     // Kugel-Labyrinth: kippen und rollen lassen
@@ -42,7 +42,8 @@
 #include <FlitziTest.h>     // Selbsttest am Handy
 #include <FlitziRuf.h>      // I²C-Suche: Wer antwortet an D4 und D5?
 #include <FlitziFreunde.h> // andere Flitzis treffen und Avatare tauschen
-#include <FlitziForscherFunk.h> // Forscher-Modus: Funk messen und geheime Wörter schicken
+#include <FlitziSuchruf.h>      // „Wo bist du?“ vom Empfangs-Flitzi
+#include <FlitziForscherFunk.h> // Forscher-Werkzeuge: Funk messen und geheime Wörter schicken
 U8G2_SSD1309_128X64_NONAME0_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE);
 Adafruit_BNO08x bno;  sh2_SensorValue_t wert;
 TinyGPSPlus gps;  I2SClass ton;  Preferences speicher;
@@ -54,6 +55,7 @@ const FlitziGesicht::Szene FAHRZEUG[] = { FlitziGesicht::RODELN, FlitziGesicht::
   FlitziGesicht::TANZEN, FlitziGesicht::TANZEN, FlitziGesicht::TANZEN, FlitziGesicht::TANZEN, FlitziGesicht::TANZEN, FlitziGesicht::WINKEN, FlitziGesicht::WINKEN };
 const int SCHATZ = 4;                               // zu Fuß: Pfeil statt Tacho, kein Tempo-Rekord
 const int EINRAD = 5, SKI = 6, WANDERN = 7, LAUFEN = 8, INLINER = 9, ABENTEUER = 10;
+const int RCAUTO = 11;
 const int REITEN = 12;                             // Pferde erschrecken leicht: Da ist Flitzi still, und es gibt keinen Tempo-Rekord
 const int SEGELN = 13;
 const int SCHNEESCHUH = 14, EISLAUFEN = 15;        // wie Wandern und wie Inlineskaten
@@ -67,13 +69,13 @@ const int TANZ = 22, DUELL = 23, SAGT = 24, ECKEN = 25, KUGEL = 26;   // siehe s
 const int WETTER = 27;                             // kein Spiel: Der Startknopf blättert durch fünf Bilder
 const int FORSCHEN = 28;                           // misst für Experimente (FlitziForschen.h), ohne Logbuch und Rekord
 const char* const AKTIVITAET[] = { "Schlitten", "Downhill", "Pumptrack", "Seifenkiste", "Schatzsuche", "Einrad", "Skifahren", "Wandern", "Laufen", "Inliner", "Abenteuer", "RC-Auto", "Reiten", "Segeln", "Schneeschuh", "Eislaufen", "Trampolin", "Kartoffel", "Song-Quiz", "Metronom", "Blitzer", "Eierlauf",
-  "Stopptanz", "Knopf-Duell", "Flitzi sagt", "Eckenjagd", "Labyrinth", "Wetter", "Forschen" };
+  "Stopptanz", "Knopf-Duell", "Flitzi sagt", "Eckenjagd", "Labyrinth", "Wetter", "Werkzeuge" };
 const int AKTIVITAETEN = 29;
 bool ohneFahrt() { return womit >= KARTOFFEL; }    // die Spiele, das Wetter und das Forschen
-// Durch diese blättert man am Gerät, am Handy lassen sie sich ändern: Schlitten, Downhill, Schatzsuche, Wandern, Eierlauf, Stopptanz, Flitzi sagt, Wetter, Forschen
+// Durch diese blättert man am Gerät, am Handy lassen sie sich ändern: Schlitten, Downhill, Schatzsuche, Wandern, Eierlauf, Stopptanz, Flitzi sagt, Wetter, Forscher-Werkzeuge
 const uint32_t LIEBLINGE = 1UL << 0 | 1UL << 1 | 1UL << SCHATZ | 1UL << WANDERN | 1UL << EIERLAUF | 1UL << TANZ | 1UL << SAGT | 1UL << WETTER | 1UL << FORSCHEN;
 uint32_t lieblinge = LIEBLINGE;
-const char* vorweg() { return ohneFahrt() && womit < WETTER ? "Spiel:" : "Heute:"; }
+const char* vorweg() { return womit == FORSCHEN ? "Forscher-" : ohneFahrt() && womit < WETTER ? "Spiel:" : "Heute:"; }
 bool wandert() { return womit == WANDERN || womit == SCHNEESCHUH; }
 bool mitSchritten() { return wandert() || womit == LAUFEN || womit == ABENTEUER; }
 long schritte = 0;                                 // seit dem Start der Fahrt, zählt der Bewegungssensor selbst
@@ -99,7 +101,7 @@ unsigned long letzterDruck = 0;
 FlitziBuckel::Zaehler rumpeln;
 String name;                                       // aus Mission 2
 
-// ---- Forscher-Modus: Zu Hause ist „Forschen“ eine Aktivität wie jede andere. Im Klassen-Modus, am Handy eingeschaltet, gibt es
+// ---- Forscher-Werkzeuge: Zu Hause sind sie eine Aktivität wie jede andere. Im Klassen-Modus, am Handy eingeschaltet, gibt es
 // nur noch das Forschen: Fahrten, Rekorde, Freunde und Namen sind versteckt und bleiben, wie sie sind.
 bool inDerKlasse() { return FlitziForschen::team() > 0; }
 
@@ -126,6 +128,7 @@ FlitziZeichen::Zeichen zeichen = FlitziZeichen::KEINS;
 const char* zeichenText = "";
 unsigned long zeichenAb = 0, zeichenDauer = 0;
 unsigned long heuteAb = 0;                         // am Handy gewechselt: 3 Sekunden lang groß zeigen, was jetzt dran ist
+FlitziStartbild::Uhr uhr;
 bool stoppDa = false;                               // der Stoppknopf hat sich schon gemeldet. Ohne ihn blättert der Startknopf
 unsigned long waehltAb = 0;                        // die Auswahl ist offen, zuletzt gedrückt um
 void zeige(FlitziZeichen::Zeichen z, const char* text, unsigned long ms = 1800) { zeichen = z; zeichenText = text; zeichenAb = millis(); zeichenDauer = ms; }
@@ -195,11 +198,14 @@ void logbuchSpeichern() {
   logbuchStand();
 }
 
+#include "Messwerte.h"        // für den Empfangs-Flitzi am Laptop
+
 // Fahrt beenden und speichern: Stoppknopf gedrückt, abgeschlossen, etwas anderes gewählt oder sehr lange Rast
 void fahrtEnde() {
   start.ende(); frageAb = 0;
   if (!unterwegs) return;
   unterwegs = false;
+  Messwerte::fahrtZuEnde();
   if (!aufgeschrieben && !(womit == SCHATZ && FlitziSchatz::phase() == FlitziSchatz::GEFUNDEN)) {   // keine 10 Sekunden: war wohl ein Versehen
     puffer = ""; fahrtenAnzahl--; haltAb = 0;
     zeige(FlitziZeichen::STOPP, "Zu kurz!");
@@ -579,7 +585,7 @@ void eierlaufWert() {
 }
 
 // Was machen wir heute? Bleibt gespeichert, bis jemand etwas anderes wählt.
-// Die fünf Spiele Stopptanz, Knopf-Duell, Flitzi sagt, Eckenjagd und Labyrinth, Wetter und Forschen: gewählt und verlassen
+// Die fünf Spiele Stopptanz, Knopf-Duell, Flitzi sagt, Eckenjagd und Labyrinth, Wetter und Forscher-Werkzeuge: gewählt und verlassen
 void spielAnfang() {
   if (womit == TANZ) { static bool da = false; if (!da) { da = true; FlitziKlavier::start(ton); } }   // Aufgabe für den Klavierton, startet nur einmal
   if (womit == DUELL) FlitziDuell::an();
@@ -630,7 +636,7 @@ void aktivitaet(int neu) {
 
 // Die Auswahl: rechts neben Flitzi steht, was dran ist. Beim Einschalten und nach einem kurzen Druck auf den Stoppknopf.
 const unsigned long WAHL = 5000;                    // so lange wartet er auf den nächsten Druck
-// Reihenfolge in der Auswahl: Die Schatzsuche kommt hinter das letzte Spiel, dann Wetter und Forschen. Ihre Nummer bleibt 4, die steht so in den Fahrten.
+// Reihenfolge in der Auswahl: Die Schatzsuche kommt hinter das letzte Spiel, dann Wetter und Forscher-Werkzeuge. Ihre Nummer bleibt 4, die steht so in den Fahrten.
 int platz(int nr) { return nr >= WETTER ? nr : nr == SCHATZ ? KUGEL : nr - (nr > SCHATZ); }
 int anPlatz(int p) { return p >= WETTER ? p : p == KUGEL ? SCHATZ : p + (p >= SCHATZ); }
 bool dabei(int p) { return anPlatz(p) == womit || lieblinge >> anPlatz(p) & 1; }   // was am Handy gewählt wurde, steht auch dabei
@@ -751,7 +757,6 @@ void reden() {
 // Standby: Schläft Flitzi, ist das Display dunkler, und er schnarcht ab und zu. Nach einer halben Stunde geht es aus.
 // Das gilt überall, nur beim Metronom und in einer laufenden Runde bleibt er wach.
 // Sobald ihn jemand bewegt oder der Startknopf drückt, ist es wieder hell.
-FlitziStartbild::Uhr uhr;
 bool startbild = false;
 unsigned long losSeit = 0;                          // losSeit: zuletzt hat jemand gedrückt, gespielt oder ist gefahren
 bool spieltGerade() { return womit == METRONOM || (womit == BLITZER && FlitziBlitzer::wach(millis())) || FlitziEi::gross() || spielLaeuft() || FlitziKartoffel::laeuft() || FlitziQuizSpiel::laeuft() || (womit == SCHATZ && FlitziSchatz::misst()); }
@@ -796,20 +801,35 @@ void standby() {
   if (aus != displayAus) { displayAus = aus; oled.setPowerSave(aus); }
 }
 
+// „Wo bist du?“ vom Empfangs-Flitzi. Unterwegs würde der Lärm erschrecken, und wer nicht gefunden werden will, bleibt still.
+void suchrufe(bool test) {
+  const bool darf = !test && !unterwegs && !start.zaehlt && womit != REITEN && !FlitziWeb::wartetAufKnopf() && (inDerKlasse() || FlitziFreunde::findbar());
+  switch (FlitziSuchruf::lauf(millis(), darf, FlitziWeb::gesucht())) {
+    case FlitziSuchruf::AN: FlitziWeb::rufen(); break;
+    case FlitziSuchruf::AUS: FlitziWeb::gefunden(); break;
+    default: break;
+  }
+}
+
 // „Flitzi suchen“ auf der Handy-Seite: Er ruft und brummt eine Minute lang, auch wenn er abgeschlossen ist und schläft.
-// Schluss ist mit „Gefunden!“ am Handy oder mit dem Startknopf. Der Vibrationsmotor ist ein Extra: über einen
+// Über Funk vom Empfangs-Flitzi geht es auch, dann kürzer. Schluss ist mit „Gefunden!“ am Handy oder mit dem Startknopf. Der Vibrationsmotor ist ein Extra: über einen
 // Transistor an D9, nie direkt an den Pin. Ohne Motor piept er nur.
 const int MOTOR = D9;
 void finden(bool zu) {
-  static bool laeuft = false, vorher = true;
+  static bool laeuft = false, vorher = true, vonHand = false;
   static unsigned long seit = 0, ruf = 0;
   bool knopf = digitalRead(0) == LOW || digitalRead(D3) == LOW;
+  if (laeuft && knopf && !vorher) vonHand = true;
   if (zu && knopf && !vorher) FlitziWeb::gefunden();   // aufgeschlossen kümmert sich loop() um den Knopf
   vorher = knopf;
-  if (FlitziWeb::gesucht() && !laeuft) { laeuft = true; seit = millis(); ruf = seit - 1500; }
-  if (laeuft && millis() - seit > 60000) FlitziWeb::gefunden();
+  if (FlitziWeb::gesucht() && !laeuft) { laeuft = true; vonHand = false; seit = millis(); ruf = seit - 1500; }
+  if (laeuft && millis() - seit > (FlitziSuchruf::perFunk() ? FlitziSuchruf::LAENGE : 60000)) FlitziWeb::gefunden();
   if (!FlitziWeb::gesucht()) {
-    if (laeuft) { laeuft = false; digitalWrite(MOTOR, LOW); FlitziStimme::lautstaerke(tonJetzt()); FlitziStimme::sage(FlitziStimme::JA); }
+    if (laeuft) {
+      laeuft = false;
+      digitalWrite(MOTOR, LOW); FlitziStimme::lautstaerke(tonJetzt()); FlitziStimme::sage(FlitziStimme::JA);
+      FlitziSuchruf::vorbei(millis(), vonHand);
+    }
     return;
   }
   FlitziStimme::lautstaerke(TONSTUFEN[3]);          // auch wenn der Ton aus ist
@@ -887,6 +907,7 @@ void blitzer() {
   FlitziBlitzer::Ereignis e = FlitziBlitzer::knopf(millis());
   text += String(FlitziBlitzer::sekunden(), 1) + " Sekunden: " + String(FlitziBlitzer::tempo(), 0) + " km/h";
   text.replace(".", ",");
+  if (e == FlitziBlitzer::GEMESSEN || e == FlitziBlitzer::REKORD) Messwerte::geblitzt();
   switch (e) {
     case FlitziBlitzer::LOS: FlitziStimme::sage(FlitziStimme::JA); break;
     case FlitziBlitzer::GEMESSEN: FlitziStimme::sage(FlitziStimme::FREUDE); FlitziWeb::sage(text + "!"); break;
@@ -984,8 +1005,15 @@ void spielKnopf(bool gedrueckt) {
     ab = 0;
     return;
   }
+  if (womit == FORSCHEN && FlitziForschen::schritt() == FlitziForschen::WAHL && stoppDa) {   // zählt beim Loslassen, denn 3 Sekunden halten heißt Hauptmenü
+    if (gedrueckt) { ab = millis() | 1; return; }
+    if (ab && millis() - ab < 3000) FlitziForschen::startknopf(millis());
+    ab = 0;
+    return;
+  }
+  ab = 0;
   if (!gedrueckt) return;
-  if (womit == FORSCHEN) { if (FlitziForschen::schritt() == FlitziForschen::WAHL && !stoppDa) FlitziForschen::blaettern(millis()); else FlitziForschen::startknopf(millis()); }
+  if (womit == FORSCHEN) { if (FlitziForschen::schritt() == FlitziForschen::WAHL) FlitziForschen::blaettern(millis()); else FlitziForschen::startknopf(millis()); }
   else if (womit == TANZ) FlitziTanz::druecke(millis());
   else if (womit == DUELL) { if (stoppDa) FlitziDuell::druecke(millis()); else FlitziWeb::sage("Fürs Duell brauche ich zwei Knöpfe. Drückt einmal den Stoppknopf."); }
   else if (womit == SAGT) FlitziSagt::druecke(millis());
@@ -1054,6 +1082,8 @@ void setup() {
   FlitziTest::start();                              // Seite „Selbsttest“
   FlitziFreunde::start();                           // Seite „Flitzi-Freunde“
   FlitziForscherFunk::start();
+  FlitziSuchruf::start(FlitziFreunde::kennung());
+  FlitziMesspost::start();
   FlitziNetz::start(LittleFS, LOGBUCH);             // Logbuch-Seite und „Internet verbinden“
   FlitziWeb::start(9, "Flitzi Box OS");                  // vor allem anderen, sonst fehlt das Zahnrad
   oled.setBusClock(400000);                         // schneller zum Display: flüssige Animation
@@ -1113,11 +1143,12 @@ void setup() {
   womit = constrain(speicher.getInt("akt3", womit >= 16 ? womit + 1 : womit), 0, AKTIVITAETEN - 1);
   FlitziForschen::ohneFlitzi(speicher.getUChar("fohne", 0));
   FlitziForschen::klasse(constrain(speicher.getInt("klasse", 0), 0, 10));
+  FlitziMesspost::an(speicher.getUShort("empf", 0));
   if (inDerKlasse()) womit = FORSCHEN;
   huepfer.amKind = speicher.getBool("sitz", false);
   FlitziStimme::lautstaerke(tonJetzt());
   rekordLaden(); felderZeigen();
-  FlitziWeb::auswahl("Was machen wir heute?", "Schlitten|Downhill|Pumptrack|Seifenkiste|Schatzsuche|Einrad|Skifahren|Wandern|Laufen|Inlineskaten|Abenteuer|RC-Auto|Reiten|Segeln|Schneeschuhwandern|Eislaufen|Trampolin|=Spiele=Heiße Kartoffel|Song-Quiz|Metronom|Blitzer|Eierlauf|Stopptanz|Knopf-Duell|Flitzi sagt|Eckenjagd|Kugel-Labyrinth|=Flitzi weiß es=Wetter|Forschen", womit);
+  FlitziWeb::auswahl("Was machen wir heute?", "Schlitten|Downhill|Pumptrack|Seifenkiste|Schatzsuche|Einrad|Skifahren|Wandern|Laufen|Inlineskaten|Abenteuer|RC-Auto|Reiten|Segeln|Schneeschuhwandern|Eislaufen|Trampolin|=Spiele=Heiße Kartoffel|Song-Quiz|Metronom|Blitzer|Eierlauf|Stopptanz|Knopf-Duell|Flitzi sagt|Eckenjagd|Kugel-Labyrinth|=Flitzi weiß es=Wetter|Forscher-Werkzeuge", womit);
   lieblinge = speicher.getUInt("lieb", 0);          // bis Build 575 ohne Trampolin: Die Spiele rücken eins weiter
   lieblinge = speicher.getUInt("lieb2", (lieblinge & 0xFFFF) | (lieblinge >> 16) << 17);
   lieblinge = speicher.getUInt("lieb3", lieblinge ? lieblinge | 1UL << FORSCHEN : 0);   // bis Build 603 ohne Forschen: Das kommt einmal dazu
@@ -1236,6 +1267,7 @@ void loop() {
   einstellungen();
   bool test = testLaeuft();                         // solange zählen die Knöpfe nur für den Selbsttest
   bool zu = !test && schloss();
+  suchrufe(test);
   finden(zu);
   knopfFrage(zu || test);
   FlitziWach::halte((zu || startbild || FlitziGesicht::schlaeftSeit()) && !FlitziNetz::beschaeftigt());
@@ -1243,6 +1275,7 @@ void loop() {
   eierlauf(zu || test);
   spiel(zu || test);
   forschen(zu || test);
+  Messwerte::lauf(!zu && !test && !waehltAb);
   if (zu || test || waehltAb || FlitziWeb::gesucht()) { FlitziQuizSpiel::halt(); FlitziMetronom::halt(); FlitziBlitzer::halt(); } else { FlitziQuizSpiel::takt(); FlitziMetronom::takt(); FlitziBlitzer::takt(); }
   if (waehltAb && (long)(millis() - waehltAb) >= (long)WAHL) auswahlZu();
   bool suche = womit == SCHATZ, heiss = womit == KARTOFFEL, quiz = womit == QUIZ;
@@ -1320,7 +1353,7 @@ void loop() {
     delay(20);
     return;
   }
-  if (inDerKlasse()) FlitziFreunde::weghoeren(); else freunde();
+  if (inDerKlasse()) { FlitziFreunde::weghoeren(); FlitziSuchruf::hierBin(millis(), FlitziForschen::team()); } else freunde();
   if (!inDerKlasse() && sensorDa && klingelDa && FlitziSinne::ortBekannt(gps)) abzeichenMerken(1ULL << FlitziAbzeichen::GEBAUT);
   if (suche && FlitziSchatz::lauf(gps)) abzeichenMerken(1ULL << FlitziAbzeichen::SCHATZSUCHER);
   if (!ohneFahrt() && (v < stehtUnter() || suche)) {
@@ -1389,7 +1422,10 @@ void loop() {
   }
   if (waehltAb) klingel = Halteknopf();             // lange halten heißt hier nichts
   bool lang = klingel.gehalten(vorher, 3000);
-  if (lang && womit == FORSCHEN && FlitziForschen::schritt() != FlitziForschen::WAHL) { FlitziForschen::zurueck(millis()); FlitziStimme::sage(FlitziStimme::JA); }
+  if (lang && womit == FORSCHEN) {                  // immer einen Schritt zurück: vom Messen zu den Werkzeugen, von dort ins Hauptmenü
+    if (FlitziForschen::schritt() != FlitziForschen::WAHL) { FlitziForschen::zurueck(millis()); FlitziStimme::sage(FlitziStimme::JA); }
+    else if (!inDerKlasse()) auswahlWeiter();
+  }
   if (lang && !ohneFahrt()) {
     if (suche ? FlitziSchatz::versteckt() : start.offen()) FlitziStimme::sage(FlitziStimme::FRAGE);   // „Wirklich?“
     if (!suche && start.offen()) { frageAb = millis() | 1; frageKlingel = true; start.zaehlt = 0; }

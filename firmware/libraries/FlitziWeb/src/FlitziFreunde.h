@@ -6,11 +6,12 @@
 //   FlitziFreunde::zahl();                  // so viele verschiedene hat er schon getroffen
 //
 // Alle paar Sekunden ruft Flitzi per ESP-NOW (Funk ohne WLAN-Verbindung) seinen Avatar in die Runde: eine zufällige
-// Nummer und elf Ziffern für Hut, Augen und so weiter. Kein Name, kein Ort. Auf http://192.168.4.1/freunde baut man
+// Nummer und elf Ziffern für Hut, Augen und so weiter. Dazu den Namen, wenn der Flitzi unter „Einstellen“ einen hat. Kein Ort. Auf http://192.168.4.1/freunde baut man
 // seinen Avatar, sieht die Freunde und kann das Rufen ausschalten.
 #pragma once
 #include <FlitziWeb.h>
 #include <Preferences.h>
+#include <esp_mac.h>
 #include "FlitziFunk.h"
 #include "FlitziLogbuch.h"
 
@@ -27,6 +28,9 @@ static const uint8_t VIELE[TEILE] = {8, 8, 5, 8, 6, 6, 6, 8, 6, 100};   // wie i
 struct __attribute__((packed)) Flitzi { uint32_t id; uint8_t teil[TEILE]; };
 struct __attribute__((packed)) Ruf { char marke[4]; Flitzi wer; };
 static const char MARKE[] = "FLZ1";
+// Der Name geht in einem eigenen Ruf hinaus: Ältere Flitzis nehmen FLZ1 nur in der alten Länge an und überhören FLZN
+struct __attribute__((packed)) NamensRuf { char marke[4]; char name[25]; };
+static const char NAMENSMARKE[] = "FLZN";
 
 static Preferences ablage;
 static SemaphoreHandle_t sperre = nullptr;              // liste und ich: loop() schreibt, die Handy-Seite liest
@@ -35,6 +39,7 @@ static Flitzi ich, liste[MAX];
 static unsigned long gesehen[MAX];
 static int anzahl = 0;
 static volatile bool an = true;
+static NamensRuf heisst = {};                           // leerer Name: Die anderen zeigen seine Nummer
 
 inline bool gueltig(const Flitzi& f) {
   for (int i = 0; i < TEILE; i++) if (f.teil[i] >= VIELE[i]) return false;
@@ -67,6 +72,35 @@ inline void rufe() {
   Ruf r;
   memcpy(r.marke, MARKE, 4); r.wer = ich;
   FlitziFunk::sende(&r, sizeof r);
+  NamensRuf n;
+  xSemaphoreTake(sperre, portMAX_DELAY);
+  n = heisst;
+  xSemaphoreGive(sperre);
+  FlitziFunk::sende(&n, sizeof n);
+}
+
+// Die letzten vier Stellen seiner Funkadresse. Daran erkennt ihn auch der Empfangs-Flitzi
+inline uint16_t kennung() {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+  return mac[4] << 8 | mac[5];
+}
+inline String nummer() {
+  char text[16];
+  snprintf(text, sizeof text, "Flitzi %04X", kennung());
+  return text;
+}
+
+inline void merkeNamen(String name) {
+  name.trim();
+  size_t n = min(name.length(), sizeof heisst.name - 1);
+  while (n && n < name.length() && (name[n] & 0xC0) == 0x80) n--;   // einen Umlaut nicht zerteilen
+  xSemaphoreTake(sperre, portMAX_DELAY);
+  memcpy(heisst.marke, NAMENSMARKE, 4);
+  memset(heisst.name, 0, sizeof heisst.name);
+  memcpy(heisst.name, name.c_str(), n);
+  xSemaphoreGive(sperre);
+  FlitziWeb::heisst(name.substring(0, n), nummer());
 }
 
 static const char HTML[] PROGMEM = R"html(
@@ -79,10 +113,9 @@ static const char HTML[] PROGMEM = R"html(
 <main>
 <section class="karte"><h2>Getroffene Flitzis</h2><p class="klein" id="text"></p><ul id="alle"></ul></section>
 <section class="karte"><h2>Euer Flitzi</h2><p class="klein">So sehen ihn die anderen.</p><div id="ich"></div><div id="wahl"></div>
-<form id="cf"><label for="code" class="klein">Oder den Flitzi-Code von flitzi.fun eintippen. Er steht dort unter „Kreativ“:</label><input type="text" id="code" inputmode="numeric" maxlength="16" autocomplete="off" style="margin-top:6px"><button>Übernehmen</button><p id="cm" class="fehler" role="status"></p></form></section>
-<section class="karte"><label class="haken"><input type="checkbox" id="an"><span>Andere Flitzis finden<br><span class="klein">Flitzi funkt dafür nur sein Aussehen und eine Zufallsnummer, keinen Namen und keinen Ort. Ist er abgeschlossen, funkt er nicht.</span></span></label></section>
+<p id="cm" class="fehler" role="status"></p><p class="klein">Habt ihr einen Flitzi-Code von flitzi.fun? Den tippt ihr unter <a href="/#ein">„Einstellen“</a> ein.</p></section>
+<section class="karte"><label class="haken"><input type="checkbox" id="an"><span>Andere Flitzis finden<br><span class="klein">Flitzi funkt dafür nur sein Aussehen, eine Zufallsnummer und seinen Spitznamen, wenn er einen hat. Keinen Ort. Ist er abgeschlossen, funkt er nicht. Ein Empfangs-Flitzi am Laptop kann ihn damit kurz piepen lassen.</span></span></label></section>
 </main>
-<script src="/avatar.js"></script>
 <script>
 const $=i=>document.getElementById(i),A=FlitziAvatar;let z=null,uhr=0;
 const ART={hutfarbe:"Farbe oben",fahrfarbe:"Farbe unten",nummer:"Startnummer"},viele=k=>k=="nummer"?100:A.viele(k);
@@ -90,9 +123,8 @@ const REIHEN=["hut","hutfarbe","antenne","augen","mund","bauch","nummer","fahr",
 $("wahl").innerHTML=REIHEN.map(k=>{const t=ART[k]||A.LISTEN[k][0];return`<div class="reihe" data-k="${k}"><button type="button" data-d="-1" aria-label="${t}: zurück">&#8249;</button><span><small>${t}</small><b></b></span><button type="button" data-d="1" aria-label="${t}: weiter">&#8250;</button></div>`}).join("");
 function zeig(){$("ich").innerHTML=A.svg(z,false);document.querySelectorAll(".reihe").forEach(r=>{const k=r.dataset.k;r.querySelector("b").textContent=k=="nummer"?z.nummer:k.endsWith("farbe")?A.FARBNAME[z[k]]:A.LISTEN[k][1][z[k]][0];if(k=="nummer")r.hidden=z.bauch!=1});
 document.querySelector('[data-k=nummer]').style.display=z.bauch==1?"":"none"}
-const schick=()=>fetch("/freunde/ich?code="+A.code(z),{method:"POST"}).then(r=>{if(!r.ok)throw 0;$("cm").textContent=""}).catch(()=>{$("cm").textContent="Flitzi hat es nicht gehört. Bitte noch einmal."});
+const schick=()=>fetch("/freunde/ich?code="+A.code(z),{method:"POST"}).then(r=>{if(!r.ok)throw 0;$("cm").textContent="";flitziCode=A.code(z);zeigeKopf()}).catch(()=>{$("cm").textContent="Flitzi hat es nicht gehört. Bitte noch einmal."});
 $("wahl").onclick=e=>{const b=e.target.closest("button");if(!b||!z)return;const k=b.parentNode.dataset.k,n=viele(k);z[k]=(z[k]+ +b.dataset.d+n)%n;zeig();clearTimeout(uhr);uhr=setTimeout(schick,600)};
-$("cf").onsubmit=e=>{e.preventDefault();const n=A.ausCode($("code").value);if(!n){$("cm").textContent="Der Code hat 11 Ziffern. Bitte noch einmal schauen.";return}z=n;zeig();$("code").value="";$("code").blur();schick()};
 $("an").onchange=e=>fetch("/freunde/an?an="+(e.target.checked?1:0),{method:"POST"}).catch(()=>{});
 let da="";
 async function stand(){try{const s=await(await fetch("/freunde/stand",{cache:"no-store"})).json();if(!z){z=A.ausCode(s.ich);zeig();$("an").checked=s.an}
@@ -119,12 +151,15 @@ inline void ichSeite() {
   ich = neu;
   ablage.putBytes("ich", &ich, sizeof ich);
   xSemaphoreGive(sperre);
+  FlitziWeb::siehtAus(code(ich));
   s.send(204);
 }
 
 }  // namespace intern
 
 inline int zahl() { return intern::anzahl; }
+inline bool findbar() { return intern::an; }             // „Andere Flitzis finden“ ist an
+inline uint16_t kennung() { return intern::kennung(); }
 
 inline void start() {
   using namespace intern;
@@ -138,7 +173,9 @@ inline void start() {
     for (int i = 0; i < TEILE; i++) ich.teil[i] = esp_random() % VIELE[i];
     ablage.putBytes("ich", &ich, sizeof ich);
   }
+  FlitziWeb::siehtAus(code(ich));
   an = ablage.getBool("an", true);
+  merkeNamen(ablage.getString("name", ""));
   anzahl = ablage.getBytesLength("liste") ? ablage.getBytes("liste", liste, sizeof liste) / sizeof(Flitzi) : 0;
   FlitziWeb::freunde(anzahl);
   WebServer& s = FlitziWeb::intern::server;
@@ -146,6 +183,11 @@ inline void start() {
   s.on("/freunde/stand", HTTP_GET, standSenden);
   s.on("/freunde/ich", HTTP_POST, ichSeite);
   s.on("/freunde/an", HTTP_POST, [] { an = FlitziWeb::intern::server.arg("an") == "1"; ablage.putBool("an", an); FlitziWeb::intern::server.send(204); });
+  s.on("/freunde/name", HTTP_POST, [] {
+    merkeNamen(FlitziWeb::intern::server.arg("name"));
+    ablage.putString("name", heisst.name);
+    FlitziWeb::intern::server.send(204);
+  });
   s.on("/avatar.js", HTTP_GET, [] {
     WebServer& s = FlitziWeb::intern::server;
     s.sendHeader("Content-Encoding", "gzip"); s.sendHeader("Cache-Control", "no-cache");

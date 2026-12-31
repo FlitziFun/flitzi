@@ -49,6 +49,10 @@ inline Sonne sonne(uint32_t utc, float breite, float laenge) {
   uint32_t halb = lroundf(acosf(c) / R * 240);
   return {hoch - halb, hoch + halb, 0};
 }
+inline Sonne naechsteSonne(uint32_t utc, float breite, float laenge) {   // abends zählt schon der nächste Tag
+  Sonne s = sonne(utc, breite, laenge);
+  return !s.immer && utc >= s.unter ? sonne(utc + 86400, breite, laenge) : s;
+}
 inline bool hell(uint32_t utc, float breite, float laenge) {
   Sonne s = sonne(utc, breite, laenge);
   return s.immer ? s.immer > 0 : utc >= s.auf && utc < s.unter;
@@ -57,6 +61,13 @@ inline bool hell(uint32_t utc, float breite, float laenge) {
 enum Seite { TIPP, SONNE, TAG, KURVE, DRUCK, SEITEN };
 static int seite = TIPP;
 inline void an() { seite = TIPP; }
+inline bool zeigtSonne() { return seite == SONNE; }
+// Aufgang und Untergang in Minuten seit Mitternacht, abends wie auf dem Bild schon vom nächsten Tag. false: Sie geht gerade gar nicht auf oder unter
+inline bool sonnenzeiten(uint32_t utc, float breite, float laenge, int32_t& auf, int32_t& unter) {
+  Sonne s = naechsteSonne(utc, breite, laenge);
+  auf = FlitziStartbild::beiUns(s.auf) % 86400 / 60; unter = FlitziStartbild::beiUns(s.unter) % 86400 / 60;
+  return !s.immer;
+}
 inline void weiter() { seite = (seite + 1) % SEITEN; }
 
 // 1 steigt, -1 fällt, 0 bleibt etwa gleich: in den nächsten sechs Stunden um mindestens 2 hPa
@@ -137,12 +148,19 @@ template <class D> void stunden(D& d, uint32_t utc) {
     if (x > 3 && x < 123) mitte(d, x + 1, 63, z);
   }
 }
+// Alles hier ist Vorhersage, darum gepunktet. Der Abstand zählt entlang der Linie, sonst reißt sie auf, wo sie steil ist
 template <class D, class W> void linie(D& d, const Verlauf& v, int jetzt, int oben, int unten, int mindestens, W wert, int* y0 = nullptr) {
   int lo = wert(jetzt), hi = lo, bis = jetzt + 24 < v.n ? jetzt + 24 : v.n - 1;
   for (int i = jetzt; i <= bis; i++) { int w = wert(i); if (w < lo) lo = w; if (w > hi) hi = w; }
   if (hi - lo < mindestens) { lo -= (mindestens - (hi - lo)) / 2; hi = lo + mindestens; }
   auto y = [&](int i) { return unten - lroundf((wert(i) - lo) * float(unten - oben) / (hi - lo)); };
-  for (int i = jetzt; i < bis; i++) for (int k = 0; k < 2; k++) d.drawLine(xBei(i - jetzt), y(i) + k, xBei(i - jetzt + 1), y(i + 1) + k);
+  const float ABSTAND = 4.5f;
+  float naechster = 0;                                  // so weit ist es ab dieser Stunde noch bis zum nächsten Punkt
+  for (int i = jetzt; i < bis; i++) {
+    float x = xBei(i - jetzt), dx = xBei(i - jetzt + 1) - x, dy = y(i + 1) - y(i), lang = hypotf(dx, dy);
+    for (; naechster < lang; naechster += ABSTAND) d.drawBox(lroundf(x + dx * naechster / lang), lroundf(y(i) + dy * naechster / lang), 2, 2);
+    naechster -= lang;
+  }
   if (y0) *y0 = y(jetzt);
 }
 template <class D> void kurve(D& d, const Verlauf& v, int jetzt, uint32_t utc, float breite, float laenge, uint32_t ms) {
@@ -169,7 +187,7 @@ template <class D> void kurve(D& d, const Verlauf& v, int jetzt, uint32_t utc, f
 template <class D> void bogen(D& d, uint32_t utc, float breite, float laenge, uint32_t ms) {
   Sonne s = sonne(utc, breite, laenge);
   bool tags = s.immer ? s.immer > 0 : utc >= s.auf && utc < s.unter;
-  if (!s.immer && utc >= s.unter) s = sonne(utc + 86400, breite, laenge);   // abends zählt schon der nächste Tag
+  s = naechsteSonne(utc, breite, laenge);
   for (int k = 0; k <= 60; k++) if (k % 3 != 2) d.drawPixel(64 - lroundf(50 * cosf(3.14159f * k / 60)), 44 - lroundf(33 * sinf(3.14159f * k / 60)));
   if (tags) {
     float a = s.immer ? 1.57f : 3.14159f * (utc - s.auf) / (s.unter - s.auf);
