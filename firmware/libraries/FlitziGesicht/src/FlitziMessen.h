@@ -5,6 +5,7 @@
 //   Winkel:    wie schräg er liegt, verglichen mit null()
 //   Magnet:    wie viel Magnetkraft seit null() dazugekommen ist
 //   Funk:      wie viel vom anderen Flitzi ankommt
+//   Kompass:   Himmelsrichtung vom GPS und vom Magnetsensor, dazu der Ort
 //   Geheimcode: schiebt Buchstaben im Alphabet zurück
 //
 // Die Schwellen sind geschätzt und noch an keiner echten Schaukel und keinem echten Magneten ausprobiert.
@@ -13,6 +14,8 @@
 #include <stdint.h>
 #include <string.h>
 #include "FlitziNeigung.h"
+
+struct FlitziAcht;
 
 namespace FlitziMessen {
 static const float SCHWERE = 9.81f;
@@ -145,7 +148,7 @@ class Magnet {
     return n;
   }
   // Millisekunden bis zum nächsten Piep, 0: still. Je näher, desto schneller
-  uint32_t takt() const { int n = balken(); return n < 3 ? 0 : 1200 - (n - 3) * 150; }
+  uint32_t takt() const { int n = balken(); return n < 2 ? 0 : 1350 - (n - 2) * 150; }
 };
 
 // Er hört nur einem Flitzi zu, dem ersten. Erst wenn der eine Weile schweigt, darf ein anderer ran.
@@ -165,6 +168,22 @@ class Funk {
   int dbm() const { return (int)lroundf(glatt); }
   // Ein Balken sind 5 dB. Zehn gibt es, wenn beide dicht beieinander liegen
   int balken(uint32_t ms) const { if (!da(ms)) return 0; int n = (dbm() + 88) / 5; return n < 1 ? 1 : n > 10 ? 10 : n; }
+};
+
+// Rechnet kaum selbst: Die Richtungen kommen aus FlitziKompass.h, der Ort vom GPS
+struct Kompass {
+  float gps = -1, magnet = -1;                               // dahin schaut Flitzi, Norden 0, Osten 90. Unter 0: gerade unbekannt
+  bool ort = false;
+  double lat = 0, lon = 0;
+  float hdop = 0;                                            // wie günstig die Satelliten stehen, 1 ist sehr gut
+  int satelliten = 0;
+  const FlitziAcht* acht = nullptr;                          // damit stellt man den Magnetsensor ein, siehe FlitziAcht.h
+
+  float blick() const { return gps >= 0 ? gps : magnet; }    // GPS führt, denn den Magnetsensor lenkt schon ein Lautsprecher ab
+  bool beide() const { return gps >= 0 && magnet >= 0; }
+  int achtel() const { return (int)lroundf(blick() / 45) % 8; }   // 0 Norden, 1 Nordost, 2 Osten …
+  // Das GPS nennt keine Meter. Bei besten Satelliten irrt es sich meist um höchstens 5 Meter, sonst entsprechend mehr
+  int meterGenau() const { return hdop < 1 ? 5 : (int)lroundf(hdop * 5); }
 };
 
 namespace Geheimcode {

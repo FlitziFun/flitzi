@@ -3,11 +3,12 @@
 //   FlitziBewegung::Messer m;
 //   m.fuehle(ax, ay, az, millis());     // Beschleunigung mit Schwerkraft, etwa 100-mal pro Sekunde
 //   m.drehe(gx, gy, gz, millis());      // Drehung
-//   m.gerade();                         // so, wie er gerade liegt, ist ab jetzt „flach“
+//   m.gerade();                         // so, wie er gerade gehalten wird, ist ab jetzt „gerade“
 //   int b = m.holt();                   // LINKS, RECHTS, VOR, ZURUECK, SCHUETTELN, DREHEN oder -1
 //   m.unruhe();                         // wie sehr er wackelt, in m/s²: in der ruhigen Hand unter 0,5
-// Flitzi liegt dabei flach wie ein Tablett, so wie beim Eierlauf. Reines C++, läuft auch am Computer.
-// Die Grenzen sind geschätzt und noch nicht auf einem echten Flitzi ausprobiert.
+//   m.erwarte(VOR);                     // diese Bewegung ist dran: Sie zählt schon früher als eine falsche
+// Gerechnet wird in Grad, ausgehend davon, wie Flitzi gerade gehalten wird. Kaum jemand hält ihn wirklich flach: Wer aufs Display
+// schaut, hält ihn 20 bis 40 Grad zu sich gekippt. Reines C++, läuft auch am Computer. Die Grenzen sind geschätzt.
 #pragma once
 
 #include <math.h>
@@ -18,17 +19,25 @@ namespace FlitziBewegung {
 enum Art : int8_t { NICHTS = -1, LINKS, RECHTS, VOR, ZURUECK, SCHUETTELN, DREHEN, STILL };
 
 struct Messer {
-  static constexpr float KIPP = 4.4f, WIEDER_FLACH = 2.4f;        // m/s² zur Seite: ab etwa 27 Grad gilt es als gekippt
-  float x = 0, y = 0, z = 9.8f, lx = 0, ly = 0, lz = 9.8f, wackel = 0, nx = 0, ny = 0, weg = 0;
+  static constexpr float KIPP = 20, KIPP_FALSCH = 28, WIEDER_GERADE = 10;   // Grad
+  float x = 0, y = 0, z = 9.8f, lx = 0, ly = 0, lz = 9.8f, wackel = 0, weg = 0;
+  float vorn = 0, seite = 0, mitteVorn = 0, mitteSeite = 0;       // Grad: wie er gerade gekippt ist (zu euch und nach links ist plus) und wie er bequem gehalten wird
+  float tief = 0, tempo = 0;                                      // wie weit dieses Kippen ging, und wie schnell er sich neigt, in Grad je Sekunde
   uint32_t kipptSeit = 0, stossSeit = 0, dreht = 0, ruhigSeit = 1;
   int stoesse = 0;
   bool oben = false, gesperrt = false, zurueck = false, los = false;
-  Art was = NICHTS, richtung = NICHTS;
+  Art was = NICHTS, richtung = NICHTS, soll = NICHTS;
+
+  float schiefVorn() const { return vorn - mitteVorn; }
+  float schiefSeite() const { return seite - mitteSeite; }
+  float schief() const { return hypotf(schiefVorn(), schiefSeite()); }
+  Art wohin() const { return fabsf(schiefSeite()) > fabsf(schiefVorn()) ? (schiefSeite() > 0 ? LINKS : RECHTS) : (schiefVorn() > 0 ? ZURUECK : VOR); }
 
   void fuehle(float ax, float ay, float az, uint32_t ms) {
     if (!los) { los = true; x = lx = ax; y = ly = ay; z = lz = az; }
     lx += (ax - lx) * 0.06f; ly += (ay - ly) * 0.06f; lz += (az - lz) * 0.06f;      // langsam: nur die Schwerkraft
-    x += (ax - x) * 0.15f; y += (ay - y) * 0.15f; z += (az - z) * 0.15f;
+    x += (ax - x) * 0.2f; y += (ay - y) * 0.2f; z += (az - z) * 0.2f;
+    neige();
     float d = sqrtf((ax - lx) * (ax - lx) + (ay - ly) * (ay - ly) + (az - lz) * (az - lz));
     wackel += (d - wackel) * 0.12f;
     if (wackel > 1.2f) ruhigSeit = 0; else if (!ruhigSeit) ruhigSeit = ms | 1;
@@ -42,13 +51,30 @@ struct Messer {
     }
     if (stoesse >= 4) { melde(SCHUETTELN); gesperrt = true; return; }
 
-    float sx = x - nx, sy = y - ny, g = sqrtf(x * x + y * y + z * z), quer = hypotf(sx, sy);
-    if (zurueck && quer < WIEDER_FLACH) zurueck = false;
-    bool klar = !zurueck && wackel < 2.2f && fabsf(g - 9.8f) < 2 && ms - dreht > 300 && quer > KIPP;
-    Art r = fabsf(sx) > fabsf(sy) ? (sx > 0 ? LINKS : RECHTS) : (sy > 0 ? ZURUECK : VOR);
-    if (!klar || r != richtung || fmaxf(fabsf(sx), fabsf(sy)) < 1.3f * fminf(fabsf(sx), fabsf(sy))) { kipptSeit = 0; richtung = klar ? r : NICHTS; return; }
-    if (!kipptSeit) kipptSeit = ms | 1;
-    else if (ms - kipptSeit > 220) { melde(r); zurueck = true; kipptSeit = 0; }
+    kippe(ms);
+  }
+
+  void neige() {                                                                     // aus der Schwerkraft die beiden Winkel
+    const float g = sqrtf(x * x + y * y + z * z), v = vorn, s = seite;
+    if (g < 1) return;
+    vorn = atan2f(y, z) * 57.3f; seite = asinf(x / g) * 57.3f;
+    tempo += (hypotf(vorn - v, seite - s) * 100 - tempo) * 0.1f;
+  }
+  void kippe(uint32_t ms) {
+    const float quer = schief();
+    if (zurueck) {                                                                   // erst wieder zurück, dann zählt das nächste Kippen
+      tief = fmaxf(tief, quer);
+      if (quer > WIEDER_GERADE && quer > tief * 0.45f) return;
+      zurueck = false; kipptSeit = 0;
+    }
+    if (quer < KIPP - 2 && tempo < 12) { mitteVorn += schiefVorn() * 0.02f; mitteSeite += schiefSeite() * 0.02f; }   // die Haltung wandert beim Spielen, das ist kein Kippen
+    const Art r = wohin();
+    const bool dran = r == soll;
+    const float gross = fmaxf(fabsf(schiefVorn()), fabsf(schiefSeite())), klein = fminf(fabsf(schiefVorn()), fabsf(schiefSeite()));
+    const bool klar = dran ? gross > KIPP && gross > klein && wackel < 6
+                           : gross > KIPP_FALSCH && gross > 1.4f * klein && wackel < 3 && ms - dreht > 300;
+    if (!klar || r != richtung) { kipptSeit = klar ? ms | 1 : 0; richtung = klar ? r : NICHTS; return; }
+    if (ms - kipptSeit > (dran ? 60u : 150u)) { melde(r); zurueck = true; tief = quer; kipptSeit = 0; }
   }
 
   void drehe(float gx, float gy, float gz, uint32_t ms) {                            // im Kreis: die Drehung um die Achse, die nach oben zeigt
@@ -60,8 +86,13 @@ struct Messer {
   }
 
   void melde(Art a) { was = a; }
-  void gerade() { nx = fmaxf(-1.7f, fminf(1.7f, x)); ny = fmaxf(-1.7f, fminf(1.7f, y)); vergiss(); }   // höchstens 10 Grad schief
-  void vergiss() { was = NICHTS; stoesse = 0; kipptSeit = 0; weg = 0; }
+  void gerade() { mitteVorn = fmaxf(-50, fminf(50, vorn)); mitteSeite = fmaxf(-30, fminf(30, seite)); vergiss(); }
+  void vergiss() { zurueck = false; was = NICHTS; stoesse = 0; kipptSeit = 0; weg = 0; }
+  void erwarte(int a) {                                                              // ist er vom Mitmachen noch gekippt, zählt das nur, wenn es passt
+    soll = (Art)a; kipptSeit = 0; richtung = NICHTS;
+    if (schief() > WIEDER_GERADE && wohin() != soll) { zurueck = true; tief = schief(); }
+  }
+  bool nochGekippt() const { return zurueck; }
   int holt() { Art a = was; was = NICHTS; return a; }
   float unruhe() const { return wackel; }
 };

@@ -17,12 +17,14 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "FlitziFelder.h"
+#include "FlitziOben.h"
 
 namespace FlitziTacho {
 
 namespace intern {
 static float skala = 60;                     // Ende der Skala, km/h
-static const int CX = 97, CY = 30, R = 28;   // Mitte und Radius des Halbkreises
+static const int CX = 97;                    // Mitte des Halbkreises
+static int CY = 30, R = 28;                  // mit Statuszeile darüber etwas tiefer und kleiner
 static float nadel = 0, nadelV = 0;
 static uint32_t letzte = 0;
 
@@ -40,6 +42,7 @@ static float py(float w, float r) { return CY - sinf(w) * r; }
 template <class D> void zeichne(D& d, float kmh, float top, float rekord, uint32_t ms, long schritte = -1, const char* text = nullptr, int bis = 60) {   // schritte ab 0 oder text: stehen unten statt Top und Rekord
   using namespace intern;
   skala = bis;
+  if (FlitziOben::belegt) { CY = 33; R = 23; }
   // Nadel als gedämpfte Feder: das GPS meldet sich nur einmal pro Sekunde
   float dt = letzte ? (ms - letzte) / 1000.0f : 0.03f;
   if (dt > 0.05f) dt = 0.05f;
@@ -56,9 +59,9 @@ template <class D> void zeichne(D& d, float kmh, float top, float rekord, uint32
     d.drawLine(rund(px(w, innen)), rund(py(w, innen)), rund(px(w, R)), rund(py(w, R)));
   }
   d.setFont(u8g2_font_4x6_tr);
-  d.drawStr(CX - R - 1, CY + 7, "0");
+  d.drawStr(68, CY + 7, "0");
   char ende[4]; snprintf(ende, sizeof ende, "%d", bis);
-  d.drawStr(CX + R - 6, CY + 7, ende);
+  d.drawStr(119, CY + 7, ende);
   // Top dieser Fahrt: kleiner Punkt außen am Bogen (nur wenn Platz ist)
   if (top > 0.5f && top <= bis) {
     float w = winkel(top);

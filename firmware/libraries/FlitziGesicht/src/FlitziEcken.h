@@ -107,11 +107,12 @@ template <class D> void zeichne(D& d, uint32_t t) {
     if (gut) snprintf(z, sizeof z, "%d m", (int)lroundf(weit(ziel))); else snprintf(z, sizeof z, "? m");
     FlitziSpiel::mitte(d, 94, 30, z);
     for (int i = 0; i < LAEUFE; i++) if (i < laeufe) d.drawDisc(69 + i * 10, 42, 3); else d.drawCircle(69 + i * 10, 42, 3);
-    d.setFont(u8g2_font_6x12_tf); snprintf(z, sizeof z, "%d,%d s", (int)((t - losAb) / 1000), (int)((t - losAb) / 100 % 10)); FlitziSpiel::mitte(d, 94, 61, z);
+    d.setFont(u8g2_font_5x7_tf); snprintf(z, sizeof z, "%d,%d Sekunden", (int)((t - losAb) / 1000), (int)((t - losAb) / 100 % 10)); FlitziSpiel::mitte(d, 94, 61, z);
   } else {
     FlitziGesicht::kopf(d, t, 27, 32, 0.85f, 1);
-    snprintf(z, sizeof z, "%d,%d s", (int)(dauer / 1000), (int)(dauer / 100 % 10));
-    d.setFont(u8g2_font_helvB12_tf); FlitziSpiel::mitte(d, 92, 22, z);
+    snprintf(z, sizeof z, "%d,%d", (int)(dauer / 1000), (int)(dauer / 100 % 10));
+    d.setFont(u8g2_font_helvB12_tf); FlitziSpiel::mitte(d, 92, 15, z);
+    d.setFont(u8g2_font_5x7_tf); FlitziSpiel::mitte(d, 92, 25, "Sekunden");
     d.setFont(u8g2_font_6x12_tf);
     if (rekord()) snprintf(y, sizeof y, "Bestzeit!"); else snprintf(y, sizeof y, "Beste: %d,%d", (int)(beste / 1000), (int)(beste / 100 % 10));
     FlitziSpiel::mitte(d, 92, 38, y);

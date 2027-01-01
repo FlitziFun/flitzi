@@ -118,7 +118,7 @@ inline Ereignis weiter(uint32_t t) {
     int n = um / 700;
     if (n > gezaehlt && n < 3) { gezaehlt = n; return ZAEHLT; }
     if (n < 3) return NICHTS;
-    nullX = fmaxf(-1.7f, fminf(1.7f, ax)); nullY = fmaxf(-1.7f, fminf(1.7f, ay));
+    nullX = fmaxf(-1.7f, fminf(1.7f, ax)); nullY = fmaxf(-6, fminf(6, ay));   // so, wie ihr ihn haltet, ist gerade: zu euch gekippt bis etwa 38 Grad
     neu(ROLLT, t); losAb = t; return LOS;
   }
   if (lage == GEFALLEN) { if (um > 1100) { anfang(); lage = ROLLT; } return NICHTS; }
@@ -134,11 +134,11 @@ template <class D> void zeichne(D& d, uint32_t t) {
   using namespace intern;
   char z[28];
   uint32_t um = t - seit;
-  if (lage == BEREIT) { snprintf(z, sizeof z, "Stufe %d", nr); FlitziSpiel::bereit(d, t, "Labyrinth", z, "Flach halten!", "Start: los!"); return; }
+  if (lage == BEREIT) { snprintf(z, sizeof z, "Stufe %d", nr); FlitziSpiel::bereit(d, t, "Labyrinth", z, "Ruhig halten!", "Start: los!"); return; }
   if (lage == ZIEL) {
     FlitziGesicht::kopf(d, t, 27, 32, 0.85f, 1);
     d.setFont(u8g2_font_helvB08_tf); FlitziSpiel::mitte(d, 92, 14, "Im Ziel!");
-    d.setFont(u8g2_font_6x12_tf); snprintf(z, sizeof z, "%d,%d s", (int)(dauer / 1000), (int)(dauer / 100 % 10)); FlitziSpiel::mitte(d, 92, 32, z);
+    d.setFont(u8g2_font_6x12_tf); snprintf(z, sizeof z, "%d,%d", (int)(dauer / 1000), (int)(dauer / 100 % 10)); FlitziSpiel::mitte(d, 92, 30, z); FlitziSpiel::mitte(d, 92, 42, "Sekunden");
     d.setDrawColor(0); d.drawBox(0, 52, 128, 12); d.setDrawColor(1);
     snprintf(z, sizeof z, "Start: Stufe %d", nr + 1); if (t % 1200 < 900) FlitziSpiel::mitte(d, 64, 62, z);
     return;
@@ -159,6 +159,6 @@ template <class D> void zeichne(D& d, uint32_t t) {
   d.setFont(u8g2_font_helvB12_tf); snprintf(z, sizeof z, "%d", nr); FlitziSpiel::mitte(d, 111, 24, z);
   if (lage == FLACH) { d.setFont(u8g2_font_5x7_tf); FlitziSpiel::mitte(d, 111, 36, "flach!"); snprintf(z, sizeof z, "%d", 3 - gezaehlt); d.setFont(u8g2_font_helvB18_tn); FlitziSpiel::mitte(d, 111, 60, z); }
   else if (lage == GEFALLEN) { d.setFont(u8g2_font_5x7_tf); FlitziSpiel::mitte(d, 111, 42, "Plumps!"); }
-  else { d.setFont(u8g2_font_6x12_tf); snprintf(z, sizeof z, "%d s", (int)((t - losAb) / 1000)); FlitziSpiel::mitte(d, 111, 46, z); }
+  else { d.setFont(u8g2_font_5x7_tf); FlitziSpiel::mitte(d, 111, 40, "Zeit"); d.setFont(u8g2_font_6x12_tf); snprintf(z, sizeof z, "%d", (int)((t - losAb) / 1000)); FlitziSpiel::mitte(d, 111, 52, z); }
 }
 }  // namespace FlitziKugel

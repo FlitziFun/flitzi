@@ -17,7 +17,7 @@ template <class F> void punkte(int platz, int anzahl, F dabei, int& alle, int& h
 }
 // Gespeicherte Bits aufräumen: nur, was es gibt, und nie gar keiner
 inline uint32_t sauber(uint32_t lieb, int anzahl, uint32_t sonst) {
-  lieb &= (1UL << anzahl) - 1;
+  if (anzahl < 32) lieb &= (1UL << anzahl) - 1;              // mehr als 32 passen nicht in die Bits
   return lieb ? lieb : sonst;
 }
 

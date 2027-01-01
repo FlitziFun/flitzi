@@ -105,6 +105,12 @@ namespace intern {
 using FlitziStartbild::beiUns; using FlitziStartbild::zerlege;
 template <class D> void mitte(D& d, int x, int y, const char* s) { d.drawUTF8(x - d.getUTF8Width(s) / 2, y, s); }
 inline void uhrzeit(char* z, size_t n, uint32_t utc) { auto t = zerlege(beiUns(utc + 30)); snprintf(z, n, "%d:%02d", t.stunde, t.minute); }
+// Ausgeschrieben, denn „h“ und „min“ kennt nicht jedes Kind
+inline void dauer(char* z, size_t n, int minuten) {
+  const bool stunden = minuten >= 60;
+  const int wert = stunden ? (minuten + 30) / 60 : minuten;
+  snprintf(z, n, "%d %s%s", wert, stunden ? "Stunde" : "Minute", wert == 1 ? "" : "n");
+}
 
 template <class D> void tag(D& d, const Verlauf& v, int jetzt, uint32_t utc, const Sonne& s) {
   static const char* TEIL[] = {"Früh", "Mittag", "Abend", "Nacht"};
@@ -210,8 +216,9 @@ template <class D> void bogen(D& d, uint32_t utc, float breite, float laenge, ui
   d.drawTriangle(119, 48, 126, 48, 123, 54);
   int rest = ((tags ? s.unter : s.auf) - utc + 59) / 60;
   d.setFont(u8g2_font_5x7_tf);
-  if (rest >= 60) snprintf(z, sizeof z, tags ? "noch %d h hell" : "hell in %d h", (rest + 30) / 60);
-  else snprintf(z, sizeof z, tags ? "noch %d min hell" : "hell in %d min", rest);
+  char lang[16];
+  dauer(lang, sizeof lang, rest);
+  snprintf(z, sizeof z, tags ? "noch %s hell" : "hell in %s", lang);
   mitte(d, 64, 63, z);
 }
 
@@ -246,11 +253,11 @@ template <class D> void rat(D& d, const Verlauf& v, int jetzt, uint32_t utc, con
   auto gross = [&](int y, const char* z) { d.setFont(u8g2_font_helvB10_tf); if (d.getUTF8Width(z) > 62) d.setFont(u8g2_font_helvB08_tf); mitte(d, 96, y, z); };
   gross(15, t.oben); gross(30, t.unten);
   char z[24];
-  d.setFont(u8g2_font_6x10_tf); snprintf(z, sizeof z, "%d°", v.grad[jetzt]); mitte(d, 97, 47, z);
+  d.setFont(u8g2_font_6x10_tf); snprintf(z, sizeof z, "%d°", v.grad[jetzt]); mitte(d, 97, 43, z);
   if (s.immer || !tags) return;
   int rest = (s.unter - utc + 59) / 60;                 // wie lange können wir noch draußen bleiben?
-  if (rest >= 60) snprintf(z, sizeof z, "%d h hell", (rest + 30) / 60); else snprintf(z, sizeof z, "%d min hell", rest);
-  d.setFont(u8g2_font_5x7_tf); mitte(d, 96, 62, z);
+  dauer(z, sizeof z, rest);
+  d.setFont(u8g2_font_5x7_tf); mitte(d, 96, 54, z); mitte(d, 96, 63, "hell");
 }
 
 template <class D> void druck(D& d, const Verlauf& v, int jetzt, uint32_t utc) {
@@ -271,12 +278,62 @@ template <class D> void druck(D& d, const Verlauf& v, int jetzt, uint32_t utc) {
 }
 }  // namespace intern
 
-// text1, text2: was zu sehen ist, solange etwas fehlt. ort: Flitzi weiß, wo er ist
-template <class D> void zeichne(D& d, const Verlauf& v, uint32_t utc, bool ort, float breite, float laenge, const char* text1, const char* text2, uint32_t ms) {
+// Der Weg zum Wetter: Flitzi, das Haus mit dem WLAN, die Wolke. Es bewegt sich nur die Strecke, auf der er wirklich gerade ist.
+enum Weg : uint8_t { KEINER, SUCHT, HOLT, OHNE_WLAN, OHNE_ANTWORT, HANDY };
+
+namespace intern {
+enum Strecke : uint8_t { OFFEN, UNTERWEGS, FERTIG, UNTERBROCHEN };
+template <class D> void strecke(D& d, int von, int punkte, Strecke s, uint32_t ms) {
+  const int y = 22, lauf = ms / 120 % (punkte + 1);
+  for (int i = 0; i < punkte; i++) {
+    int x = von + i * 5;
+    if (s == FERTIG) d.drawBox(x, y, 3, 2); else d.drawPixel(x, y);
+    if (s == UNTERWEGS && i == lauf) d.drawDisc(x, y, 2);
+    if (s == UNTERWEGS && i == lauf - 1) d.drawDisc(x, y, 1);
+  }
+  if (s != UNTERBROCHEN) return;
+  int x = von + (punkte - 1) * 5 / 2;
+  for (int k = 0; k < 2; k++) { d.drawLine(x - 3 + k, y - 3, x + 3 + k, y + 3); d.drawLine(x - 3 + k, y + 3, x + 3 + k, y - 3); }
+}
+template <class D> void haus(D& d, int x, int y) {
+  d.drawTriangle(x - 10, y, x + 10, y, x, y - 9); d.drawBox(x - 7, y, 15, 10);
+  d.setDrawColor(0); d.drawBox(x - 2, y + 4, 5, 6); d.setDrawColor(1);
+}
+template <class D> void handy(D& d, int x, int y) {
+  d.drawRBox(x - 8, y - 14, 17, 29, 3);
+  d.setDrawColor(0); d.drawBox(x - 6, y - 10, 13, 19); d.drawBox(x - 1, y + 11, 3, 2); d.setDrawColor(1);
+}
+}  // namespace intern
+
+template <class D> void weg(D& d, Weg w, const char* text1, const char* text2, uint32_t ms) {
+  using namespace intern;
+  const int staunt = w == OHNE_WLAN || w == OHNE_ANTWORT ? 2 : 0;
+  d.setDrawColor(1);
+  if (w == HANDY) {                                     // beides zugleich kann er nicht: erst muss das Handy weg
+    FlitziGesicht::kopf(d, ms, 34, 21, 0.55f, 0, ms / 1200 % 2 * 2);
+    strecke(d, 53, 6, ms % 1200 < 600 ? OFFEN : UNTERBROCHEN, ms);
+    handy(d, 98, 20);
+  } else {
+    FlitziGesicht::kopf(d, ms, 17, 21, 0.55f, staunt);
+    strecke(d, 34, 5, w == SUCHT ? UNTERWEGS : w == OHNE_WLAN ? UNTERBROCHEN : w == KEINER ? OFFEN : FERTIG, ms);
+    haus(d, 66, 20);
+    strecke(d, 80, 4, w == HOLT ? UNTERWEGS : w == OHNE_ANTWORT ? UNTERBROCHEN : OFFEN, ms);
+    FlitziStartbild::intern::bild(d, 103, 12, FlitziStartbild::WOLKE);
+  }
+  d.setFont(u8g2_font_helvB08_tf); mitte(d, 64, 50, text1);
+  d.setFont(u8g2_font_5x7_tf); mitte(d, 64, 62, text2);
+}
+
+// Fehlt die Vorhersage für die Seite, die gerade offen ist? Die Sonne rechnet er selbst aus.
+inline bool fehlt(const Verlauf& v, uint32_t utc) { return seite != SONNE && (!v.n || (utc >= v.ab ? (int)((utc - v.ab) / 3600) : 0) >= v.n - 6); }
+
+// text1, text2: was zu sehen ist, solange etwas fehlt. ort: Flitzi weiß, wo er ist. holt: Er ist eingerichtet und holt das Wetter
+template <class D> void zeichne(D& d, const Verlauf& v, uint32_t utc, bool ort, float breite, float laenge, const char* text1, const char* text2, uint32_t ms, bool holt = false, Weg w = KEINER) {
   using namespace intern;
   int jetzt = v.n && utc >= v.ab ? (utc - v.ab) / 3600 : 0;
   d.setDrawColor(1);
-  if (!utc || !ort || (seite != SONNE && (!v.n || jetzt >= v.n - 6))) {
+  if (!utc || !ort || fehlt(v, utc)) {
+    if (holt) return weg(d, w, text1, text2, ms);       // die Uhrzeit kommt mit derselben Antwort
     FlitziGesicht::kopf(d, ms, 64, 20, 0.62f, 0);
     d.setFont(u8g2_font_helvB08_tf); mitte(d, 64, 50, utc || !ort ? text1 : "Uhrzeit fehlt noch");
     d.setFont(u8g2_font_5x7_tf); mitte(d, 64, 62, utc || !ort ? text2 : "Geht kurz nach draußen");

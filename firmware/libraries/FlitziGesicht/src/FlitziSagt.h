@@ -15,11 +15,12 @@ enum Stand : uint8_t { BEREIT, FLACH, ZEIGEN, DRAN, GUT, VORBEI };
 enum Ereignis : uint8_t { NIX, ZAEHLT, ZEIGT, IHR, RICHTIG, RUNDE, FALSCH };
 static const int LAENGSTE = 20;
 static const uint32_t ZEITLIMIT = 8000, STILLZEIT = 3000;
-static const char* const NAME[] = {"links kippen", "rechts kippen", "nach vorn kippen", "zu euch kippen", "schütteln", "im Kreis drehen", "stillhalten"};
+static const uint32_t FREUDE = 700, GEDULD = 6000;                                  // nach jeder richtigen Bewegung steht die Zeit: erst das Häkchen, dann bis Flitzi wieder gerade ist, höchstens GEDULD
+static const char* const NAME[] = {"nach links kippen", "nach rechts kippen", "von euch weg kippen", "zu euch her kippen", "schütteln", "im Kreis drehen", "stillhalten"};
 
 namespace intern {
 static Stand lage = BEREIT;
-static uint32_t seit = 0, stillAb = 0;
+static uint32_t seit = 0, stillAb = 0, richtigAb = 0;
 static uint8_t folge[LAENGSTE];
 static int lang = 0, stelle = 0, gezaehlt = 0, falsch = -1;
 static bool langsam = false;
@@ -33,10 +34,30 @@ inline void laenger() {                                                         
   folge[lang++] = n;
 }
 
+inline bool freut(uint32_t t) { return stelle && t - richtigAb < FREUDE; }
+
 template <class D> void pfeil(D& d, int cx, int cy, int r, int dx, int dy) {        // dicker Pfeil
   int sx = cx + dx * r, sy = cy + dy * r, w = r * 2 / 3;
   d.drawTriangle(sx, sy, cx + dy * w, cy + dx * w, cx - dy * w, cy - dx * w);
   if (dx) d.drawBox(dx > 0 ? cx - r : cx, cy - r / 4, r + 1, r / 2 + 1); else d.drawBox(cx - r / 4, dy > 0 ? cy - r : cy, r / 2 + 1, r + 1);
+}
+// Flitzis Kasten schräg von oben, so wie das Kind ihn vor sich hält, um grad Grad gekippt
+template <class D> void kasten(D& d, int cx, int cy, int r, int was, float grad) {
+  const float s = sinf(grad / 57.3f), c = cosf(grad / 57.3f);
+  auto punkt = [&](float x, float y, float z, int& px, int& py) {
+    float X = x, Y = y, Z = z;
+    if (was == LINKS) { X = x * c - z * s; Z = x * s + z * c; } else if (was == RECHTS) { X = x * c + z * s; Z = z * c - x * s; }
+    else if (was == VOR) { Y = y * c + z * s; Z = z * c - y * s; } else { Y = y * c - z * s; Z = z * c + y * s; }
+    const float nah = 1 / (1 + 0.25f * (Y * 0.64f - Z * 0.77f));                    // was weiter weg ist, wird kleiner
+    px = cx + lroundf(X * r * nah); py = cy - lroundf((Y * 0.77f + Z * 0.64f) * r * nah);
+  };
+  auto rahmen = [&](float b, float h, float z) {
+    int x[4], y[4];
+    for (int i = 0; i < 4; i++) punkt(i == 0 || i == 3 ? -b : b, i < 2 ? h : -h, z, x[i], y[i]);
+    for (int i = 0; i < 4; i++) d.drawLine(x[i], y[i], x[(i + 1) % 4], y[(i + 1) % 4]);
+  };
+  rahmen(1, 0.8f, 0.12f); rahmen(1, 0.8f, -0.12f); rahmen(0.55f, 0.32f, 0.12f);
+  for (int i = 0; i < 4; i++) { int ax, ay, bx, by; const float x = i & 1 ? 1 : -1, y = i & 2 ? 0.8f : -0.8f; punkt(x, y, 0.12f, ax, ay); punkt(x, y, -0.12f, bx, by); d.drawLine(ax, ay, bx, by); }
 }
 template <class D> void bild(D& d, int was, int cx, int cy, int r, uint32_t t) {
   switch (was) {
@@ -82,7 +103,7 @@ inline Ereignis weiter(uint32_t t) {
   using namespace intern;
   uint32_t ms = t - seit;
   switch (lage) {
-    case FLACH: {                                                                   // 3, 2, 1: so wie jetzt ist flach
+    case FLACH: {                                                                   // 3, 2, 1: so, wie ihr ihn jetzt haltet, ist gerade
       int n = ms / 700;
       if (n > gezaehlt && n < 3) { gezaehlt = n; return ZAEHLT; }
       if (n < 3) return NIX;
@@ -91,8 +112,9 @@ inline Ereignis weiter(uint32_t t) {
     case ZEIGEN:
       if (ms < takt()) return NIX;
       if (++stelle < lang) { seit = t; return ZEIGT; }
-      stelle = 0; mess.vergiss(); stillAb = t; neu(DRAN, t); return IHR;
+      stelle = 0; mess.vergiss(); mess.erwarte(folge[0]); stillAb = richtigAb = t; neu(DRAN, t); return IHR;
     case DRAN: {
+      if (freut(t) || (mess.nochGekippt() && t - richtigAb < GEDULD)) { seit = t; ms = 0; }
       int was = mess.holt(), soll = folge[stelle];
       bool ok = false;
       if (soll == STILL && was == NICHTS) {
@@ -105,7 +127,8 @@ inline Ereignis weiter(uint32_t t) {
         return NIX;
       }
       seit = stillAb = t;
-      if (++stelle < lang) return RICHTIG;
+      richtigAb = t;
+      if (++stelle < lang) { mess.erwarte(folge[stelle]); return RICHTIG; }
       neu(GUT, t); return RUNDE;
     }
     case GUT:
@@ -128,27 +151,41 @@ template <class D> void zeichne(D& d, uint32_t t, int rekord) {
   d.setFont(u8g2_font_6x12_tf);
   if (lage == FLACH) {
     FlitziGesicht::kopf(d, t, 27, 32, 0.85f, 0);
-    d.setFont(u8g2_font_helvB08_tf); FlitziSpiel::mitte(d, 92, 13, "Flach halten!"); d.setFont(u8g2_font_5x7_tf); FlitziSpiel::mitte(d, 92, 25, "ganz ruhig!");
+    d.setFont(u8g2_font_helvB08_tf); FlitziSpiel::mitte(d, 92, 13, "Ruhig halten!"); d.setFont(u8g2_font_5x7_tf); FlitziSpiel::mitte(d, 92, 25, "wie ihr mögt");
     snprintf(z, sizeof z, "%d", 3 - (int)(ms / 700 > 2 ? 2 : ms / 700));
     d.setFont(u8g2_font_logisoso24_tn); FlitziSpiel::mitte(d, 92, 58, z);
   } else if (lage == ZEIGEN) {
-    if (ms + 180 < takt()) { bild(d, folge[stelle], 64, 24, 20, t); FlitziSpiel::mitte(d, 64, 62, NAME[folge[stelle]]); }
+    if (ms + 180 < takt()) { if (folge[stelle] <= ZURUECK) { kasten(d, 38, 28, 21, folge[stelle], fminf(ms / 400.0f, 1) * 38); bild(d, folge[stelle], 98, 26, 16, t); } else bild(d, folge[stelle], 64, 24, 20, t);
+      FlitziSpiel::mitte(d, 64, 62, NAME[folge[stelle]]); }
     d.setFont(u8g2_font_5x7_tf); snprintf(z, sizeof z, "%d/%d", stelle + 1, lang); d.drawStr(0, 7, z);
   } else if (lage == DRAN) {
-    d.setFont(u8g2_font_helvB12_tf); FlitziSpiel::mitte(d, 64, 18, "Ihr seid dran!");
-    int nah = lang > 10 ? 10 : lang, ab = 64 - (nah - 1) * 6;                       // ein Punkt für jede Bewegung
-    for (int i = 0; i < nah; i++) if (i < stelle - (lang - nah)) d.drawDisc(ab + i * 12, 34, 4); else d.drawCircle(ab + i * 12, 34, 4);
-    int b = ms < ZEITLIMIT ? 116 - 116 * (int)ms / (int)ZEITLIMIT : 0;               // die Zeit läuft
-    d.drawRFrame(4, 48, 120, 9, 3); if (b > 4) d.drawRBox(6, 50, b, 5, 2);
+    const bool gut = freut(t), warten = !gut && mess.nochGekippt() && t - richtigAb < GEDULD;
+    d.setFont(u8g2_font_helvB12_tf); FlitziSpiel::mitte(d, 64, 13, gut ? "Gut!" : warten ? "Gerade halten!" : "Ihr seid dran!");
+    if (gut) {                                                                      // Häkchen
+      d.drawDisc(22, 33, 14); d.setDrawColor(0);
+      for (int i = 0; i < 3; i++) { d.drawLine(14, 32 + i, 20, 38 + i); d.drawLine(20, 38 + i, 30, 26 + i); }
+      d.setDrawColor(1);
+    } else {                                                                        // so spürt Flitzi euch: Der Punkt läuft dorthin, wohin ihr kippt
+      float x = -mess.schiefSeite() / Messer::KIPP, y = mess.schiefVorn() / Messer::KIPP, w = hypotf(x, y);
+      if (w > 1) { x /= w; y /= w; }
+      d.drawCircle(22, 33, 14); d.drawDisc(22 + lroundf(x * 10), 33 + lroundf(y * 10), 3);
+    }
+    int nah = lang > 10 ? 10 : lang, breit = nah > 6 ? 8 : 12, ab = 84 - (nah - 1) * breit / 2;   // ein Punkt für jede Bewegung
+    for (int i = 0; i < nah; i++) if (i < stelle - (lang - nah)) d.drawDisc(ab + i * breit, 33, nah > 6 ? 3 : 4); else d.drawCircle(ab + i * breit, 33, nah > 6 ? 3 : 4);
+    int b = gut || warten ? 116 : ms < ZEITLIMIT ? 116 - 116 * (int)ms / (int)ZEITLIMIT : 0;   // die Zeit läuft
+    d.drawRFrame(4, 53, 120, 9, 3); if (b > 4) d.drawRBox(6, 55, b, 5, 2);
   } else if (lage == GUT) {
     FlitziGesicht::kopf(d, t, 27, 32, 0.85f, 1);
     d.setFont(u8g2_font_helvB12_tf); FlitziSpiel::mitte(d, 92, 26, "Richtig!");
-    d.setFont(u8g2_font_6x12_tf); FlitziSpiel::mitte(d, 92, 46, "Eins mehr ...");
+    d.setFont(u8g2_font_6x12_tf); FlitziSpiel::mitte(d, 92, 46, "Noch eins!");
   } else {
     d.setFont(u8g2_font_helvB08_tf); FlitziSpiel::mitte(d, 64, 10, langsam ? "Zu langsam! Richtig war:" : "Falsch! Richtig war:");
-    bild(d, folge[stelle], 64, 28, 13, t);
+    if (folge[stelle] <= ZURUECK) { kasten(d, 42, 30, 16, folge[stelle], 38); bild(d, folge[stelle], 90, 30, 13, t); } else bild(d, folge[stelle], 64, 28, 13, t);
     d.setFont(u8g2_font_6x12_tf);
-    if (ms / 2000 & 1) snprintf(z, sizeof z, "Start: noch mal"); else snprintf(z, sizeof z, "Geschafft: %d", geschafft());
+    static const char* const GESPUERT[] = {"links", "rechts", "weg von euch", "zu euch", "Schütteln", "Drehen"};
+    const int zeile = ms / 2000 % 3;
+    if (zeile == 1 && falsch >= 0) snprintf(z, sizeof z, "Ihr: %s", GESPUERT[falsch]);
+    else if (zeile == 2) snprintf(z, sizeof z, "Start: noch mal"); else snprintf(z, sizeof z, "Geschafft: %d", geschafft());
     FlitziSpiel::mitte(d, 64, 62, z);
   }
 }

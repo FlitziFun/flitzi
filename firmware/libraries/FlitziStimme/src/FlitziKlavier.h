@@ -5,6 +5,7 @@
 //   -:4   Pause, vier Sechzehntel
 //   [C]   Begleitung mit der linken Hand: C-Dur, leise dazu
 //
+//   FlitziKlavier::band("K-h-S-h-K-h-S-hh");  // dazu Schlagzeug und Bass, 16 Zeichen je Takt: K große Trommel, S kleine, h Becken
 //   FlitziKlavier::start(ton);                 // einmal in setup(), nach ton.begin(…, 16000, …)
 //   FlitziKlavier::spiele(noten, 95);          // 95 Viertel pro Minute
 //   FlitziKlavier::spielt();                   // läuft das Lied noch?
@@ -42,6 +43,44 @@ static void stimmen() {                                          // eine Klavier
   gestimmt = true;
 }
 
+// Die Band zum Tanzen: Trommeln und Bass laufen im Takt mit. Der Bass spielt den Grundton der linken Hand.
+static const char* volatile neuerTakt = nullptr;
+static const char* takt = nullptr;
+static volatile int schritt = 1;                                  // so viele Längeneinheiten der Noten hat ein Sechzehntel
+static int schlag = -1;                                           // Sechzehntel seit Beginn des Lieds
+static float trommelLaut = 0, trommelHoehe = 0, trommelPhase = 0, schnarrt = 0, zischt = 0, bassLaut = 0;
+static uint32_t bassPhase = 0, bassSchritt = 0, rauschen = 2463534242UL;
+static bool mitBass = false;
+
+static void schlage() {
+  int i = ++schlag, lang = 0;
+  while (takt[lang]) lang++;
+  const char c = takt[i % lang];
+  if (c == 'K') { trommelLaut = 1; trommelHoehe = 190; trommelPhase = 0; }
+  if (c == 'S') { schnarrt = 1; trommelLaut = 0.5f; trommelHoehe = 230; trommelPhase = 0; }
+  if (c == 'h') zischt = 1;
+  if (!mitBass || i % 2) return;
+  bassSchritt = (uint32_t)(440.0f * powf(2, (links - 69 + (i % 4 ? 12 : 0)) / 12.0f) / RATE * 4294967296.0f);   // hüpft zwischen tief und hoch
+  bassLaut = 1;
+}
+static float band() {                                             // ein Sample von Trommeln und Bass
+  rauschen ^= rauschen << 13; rauschen ^= rauschen >> 17; rauschen ^= rauschen << 5;
+  const float r = (int8_t)(rauschen >> 24);
+  static float vorher = 0;
+  const float hell = r - vorher; vorher = r;                      // nur das Helle vom Rauschen, das klingt nach Becken
+  float v = welle[(uint8_t)(trommelPhase * 256)] * trommelLaut * 0.75f + r * schnarrt * 0.45f + hell * zischt * 0.18f;
+  trommelPhase += trommelHoehe / RATE; if (trommelPhase >= 1) trommelPhase -= 1;
+  trommelHoehe += (62 - trommelHoehe) * 0.0016f;
+  trommelLaut *= 0.99955f; schnarrt *= 0.9991f; zischt *= 0.9972f;
+  v += (int8_t)(bassPhase >> 24) * bassLaut * 0.3f;               // Sägezahn: den hört man auch aus dem kleinen Lautsprecher
+  bassPhase += bassSchritt; bassLaut *= 0.99985f;
+  return v;
+}
+
+static volatile float schwungWunsch = 1;                          // 1: normal, 0: leise und langsam, siehe schwung()
+static float schwungIst = 1, vorschub = 0;
+static volatile float lautstaerke = 1;
+
 static void taste(int note, float laut) {
   Saite& s = saiten[naechste];
   naechste = (naechste + 1) & 7;
@@ -62,7 +101,7 @@ static int tonNr(const char*& p) {                               // liest C, F#,
 static void lies() {                                             // bis zur nächsten Note oder Pause
   while (lied) {
     while (*lied == ' ') lied++;
-    if (!*lied) { lied = nullptr; laeuft = false; return; }
+    if (!*lied) { lied = nullptr; takt = nullptr; laeuft = false; return; }
     if (*lied == '[') {
       lied++;
       int n = 48 + tonNr(lied);
@@ -90,19 +129,25 @@ static void lies() {                                             // bis zur näc
 inline bool mische(int16_t* puffer, int n) {
   using namespace intern;
   if (!gestimmt) stimmen();
-  if (haltAn) { haltAn = false; lied = nullptr; laeuft = false; for (auto& s : saiten) s.abfall = 0.998f; }
-  if (neuesLied) { lied = neuesLied; neuesLied = nullptr; sechzehntel = RATE * 15 / neuesTempo; warten = RATE / 5; pause = false; laeuft = true; gespielt = 0; auftakt = true; }
+  if (haltAn) { haltAn = false; lied = nullptr; takt = nullptr; trommelLaut = schnarrt = zischt = bassLaut = 0; laeuft = false; for (auto& s : saiten) s.abfall = 0.998f; }
+  if (neuesLied) { takt = neuerTakt; neuerTakt = nullptr; schlag = -1; mitBass = false; for (const char* p = neuesLied; *p; p++) mitBass |= *p == '['; lied = neuesLied; neuesLied = nullptr; sechzehntel = RATE * 15 / neuesTempo; warten = RATE / 5; pause = false; laeuft = true; gespielt = 0; auftakt = true; }
   bool klingt = false;
   for (int i = 0; i < n; i++) {
-    if (lied && !pause) { if (!warten) { auftakt = false; lies(); } if (warten) { warten--; if (!auftakt) gespielt = gespielt + 1; } }
+    schwungIst += (schwungWunsch - schwungIst) * 0.0003f;         // weich, sonst knackt es
+    vorschub += 0.5f + 0.5f * schwungIst;                         // ohne Schwung läuft das Lied halb so schnell, die Töne bleiben gleich hoch
+    const bool vor = vorschub >= 0.9999f;
+    if (vor) vorschub -= 1;
+    if (lied && !pause && vor) { if (!warten) { auftakt = false; lies(); } if (warten) { warten--; if (!auftakt) gespielt = gespielt + 1; } }
     float v = 0;
+    if (takt && lied && !pause && !auftakt && gespielt / (sechzehntel * schritt) != (uint32_t)schlag) schlage();
+    if (takt) { v += band(); klingt = true; }
     for (auto& s : saiten) {
       if (s.laut < 0.002f) continue;
       v += welle[s.phase >> 24] * s.laut;
       s.phase += s.schritt; s.laut *= s.abfall;
       klingt = true;
     }
-    v *= 135;
+    v *= 135 * (0.3f + 0.7f * schwungIst) * lautstaerke;
     puffer[i] = (int16_t)(v > 32000 ? 32000 : (v < -32000 ? -32000 : v));
   }
   return klingt || lied;
@@ -112,8 +157,14 @@ inline void spiele(const char* noten, int tempo) {
   uint32_t lang = 0;                                              // alle Notenlängen zusammen, das sind die Zahlen hinter dem Doppelpunkt
   for (const char* p = noten; *p;) if (*p++ == ':') { uint32_t l = 0; while (*p >= '0' && *p <= '9') l = l * 10 + *p++ - '0'; lang += l; }
   intern::gesamt = lang * (RATE * 15 / tempo);
-  intern::neuesTempo = tempo; intern::laeuft = true; intern::neuesLied = noten;
+  intern::schwungWunsch = 1; intern::neuesTempo = tempo; intern::laeuft = true; intern::neuesLied = noten;
 }
+// Vor spiele(), gilt für dieses eine Lied. schritt 4 für Klingeltöne aus FlitziMelodie, dort sind die Längen feiner
+inline void band(const char* takt, int schritt = 1) { intern::neuerTakt = takt; intern::schritt = schritt; }
+// Musik einschlafen lassen: 1 normal, 0 leise und halb so schnell. Jedes neue Lied beginnt wieder mit 1
+inline void schwung(float s) { intern::schwungWunsch = s; }
+// Gilt, bis jemand etwas anderes sagt: 1 normal, 0 stumm
+inline void laut(float f) { intern::lautstaerke = f; }
 inline void stopp() { intern::haltAn = true; }
 inline void pause(bool an) { intern::pause = an; }
 inline bool pause() { return intern::pause; }
@@ -124,6 +175,8 @@ inline float fortschritt() {                                     // 0 am Anfang,
   float f = (float)gespielt / gesamt;
   return f > 1 ? 1 : f;
 }
+inline uint32_t viertel() { return intern::gespielt / (intern::sechzehntel * 4 * intern::schritt); }   // so viele Viertel des Lieds sind vorbei
+inline float viertelWeit() { return intern::gespielt % (intern::sechzehntel * 4 * intern::schritt) / float(intern::sechzehntel * 4 * intern::schritt); }
 inline int rechteHand() { return intern::rechts; }
 inline int linkeHand() { return intern::links; }
 inline uint32_t anschlaege() { return intern::anschlaege; }
@@ -137,20 +190,26 @@ inline uint32_t anschlaege() { return intern::anschlaege; }
 namespace FlitziKlavier {
 namespace intern {
 static I2SClass* i2s = nullptr;
+static bool (*volatile mitspieler)(int16_t*, int) = nullptr;
 static void aufgabe(void*) {
   static int16_t puffer[256];
   bool lief = false;
   for (;;) {
     bool klingt = mische(puffer, 256);
+    if (mitspieler && mitspieler(puffer, 256)) klingt = true;
     if (klingt || lief) i2s->write((uint8_t*)puffer, sizeof(puffer));   // am Ende einmal Stille hinterher
     else vTaskDelay(pdMS_TO_TICKS(10));
     lief = klingt;
   }
 }
 }  // namespace intern
+// Darf mehrmals gerufen werden: Song-Quiz, Metronom und die Spiele teilen sich eine Aufgabe, sonst klingt es zerhackt.
 inline void start(I2SClass& ton) {
+  if (intern::i2s) return;
   intern::i2s = &ton;
   xTaskCreatePinnedToCore(intern::aufgabe, "FlitziKlavier", 4096, nullptr, 2, nullptr, 0);
 }
+// Wer mit der Musik zusammen klingen will, legt seine Samples in den Puffer dazu: FlitziKlavier::mit(FlitziStimme::dazu)
+inline void mit(bool (*dazu)(int16_t*, int)) { intern::mitspieler = dazu; }
 }  // namespace FlitziKlavier
 #endif

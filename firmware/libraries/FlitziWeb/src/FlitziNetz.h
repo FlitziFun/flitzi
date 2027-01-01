@@ -37,6 +37,7 @@
 #include <Preferences.h>
 #include <SHA2Builder.h>
 #include <esp_ota_ops.h>
+#include <vector>
 #include "FlitziFahrten.h"
 
 #ifndef FLITZI_SERVER
@@ -69,8 +70,9 @@ static String pfad, wlan, wlanPw, id, schluessel, meldung;
 static Auftrag wartend, auftrag;                       // wartend: noch nicht am Startknopf bestätigt
 static volatile bool fragt = false, arbeitet = false, ruhig = false, sucht = false;
 static volatile size_t ende = 0;                       // so weit ist die Datei fertig geschrieben
-static size_t gesendetBis = 0;                         // bis hierher ist alles geschickt
-static int gesendet = 0;
+static size_t gesendetBis = 0;                         // bis hierher hat er alles angeboten
+static int gesendet = 0;                               // so viele davon hat flitzi.fun angenommen
+static std::vector<uint32_t> nurHier;                  // hier beginnen die Fahrten, die flitzi.fun nicht nimmt: Es gibt sie nur auf Flitzi
 static unsigned long fragtSeit = 0;
 static Wartezeit sendePause = {0, MINUTE};            // vorher schickt er nichts von allein
 static String neu;                                     // „Version 1.0, Build 370 vom 26.12.2026“, wenn es auf flitzi.fun etwas Neueres gibt
@@ -87,6 +89,9 @@ static FlitziWetter::Verlauf verlaeufe[2];             // zwei, damit die Aufgab
 static volatile int verlaufNr = 0;
 static volatile unsigned long wetterSeit = 0, wetterAb = 20000;   // seit wann das Wetter gilt, ab wann er wieder fragen darf
 static unsigned long wetterPause = 10 * MINUTE;
+static volatile FlitziWetter::Weg wetterWeg = FlitziWetter::KEINER;   // wo er beim Wetterholen gerade ist, für das Display
+static volatile unsigned long wetterWegSeit = 0;
+inline void wegIst(FlitziWetter::Weg w) { wetterWegSeit = millis(); wetterWeg = w; }
 static volatile uint32_t zeitNeu = 0, zeitMs = 0;      // Uhrzeit aus dem Internet, noch nicht abgeholt
 static volatile bool zeitDa = false;
 static volatile int prozent = -1;                      // so weit ist die neue Firmware geladen
@@ -183,7 +188,18 @@ inline uint64_t gemeldet = 0;                          // diese Abzeichen kennt 
 inline Wartezeit abzeichenPause = {0, 0};
 inline bool abzeichenNeu() { return FlitziWeb::intern::abzeichenDa && (FlitziWeb::intern::abzeichenHat & ~gemeldet); }
 inline bool abzeichenOffen() { return abzeichenNeu() && abzeichenPause.vorbei(); }
-inline void merkeStand() { ablage.putUInt("bis", gesendetBis); ablage.putInt("zahl", gesendet); }
+inline void vonVorn() { gesendetBis = 0; gesendet = 0; nurHier.clear(); }
+inline void merkeStand() {
+  ablage.putUInt("bis", gesendetBis); ablage.putInt("zahl", gesendet);
+  if (!nurHier.empty()) ablage.putBytes("nurhier", nurHier.data(), nurHier.size() * sizeof nurHier[0]);
+  else if (ablage.isKey("nurhier")) ablage.remove("nurhier");
+}
+inline void ladeStand() {
+  gesendetBis = ablage.getUInt("bis", 0); gesendet = ablage.getInt("zahl", 0);
+  if (!ablage.isKey("nurhier")) return;
+  nurHier.resize(ablage.getBytesLength("nurhier") / sizeof nurHier[0]);
+  ablage.getBytes("nurhier", nurHier.data(), nurHier.size() * sizeof nurHier[0]);
+}
 
 inline void sendeFahrten(Leitung& l) {
   int neu = 0;
@@ -193,7 +209,7 @@ inline void sendeFahrten(Leitung& l) {
     {
       Halt h(dateiSperre);
       size_t bis = ende, a = 0, b = 0;
-      if (gesendetBis > bis) { gesendetBis = 0; gesendet = 0; }
+      if (gesendetBis > bis) { Halt h(sperre); vonVorn(); }
       File f = dateien->open(pfad, "r");
       if (!f) break;
       bool gefunden = FlitziFahrten::naechsteFahrt(f, gesendetBis, bis, a, b, &lesefehler);
@@ -203,12 +219,14 @@ inline void sendeFahrten(Leitung& l) {
       else lesefehler = true;                          // der Stand bleibt, beim nächsten Mal noch einmal
       f.close();
       if (code == 200 || code == 201 || code == 400 || code == 413) {   // angekommen, oder der Server kann nichts damit anfangen
-        gesendetBis = b; gesendet++;
+        Halt h(sperre);                                // stand() liest die Liste vielleicht gerade
+        gesendetBis = b;
+        if (code < 300) gesendet++; else nurHier.push_back(a);
         merkeStand();
       }
     }
     if (code == 200 || code == 201) { neu++; continue; }
-    if (code == 400 || code == 413) { FlitziWeb::sage("Eine Fahrt konnte ich nicht ins Internet schicken, sie bleibt auf Flitzi."); continue; }
+    if (code == 400 || code == 413) { FlitziWeb::sage("Eine Fahrt konnte ich nicht ins Internet schicken, es gibt sie nur auf Flitzi."); continue; }
     if (code == 401) {                                 // auf flitzi.fun gelöscht oder mit einem anderen Flitzi verbunden
       { Halt h(sperre); id = ""; schluessel = ""; ablage.remove("id"); ablage.remove("key"); }
       sagen("Auf flitzi.fun gibt es diesen Flitzi nicht mehr. Richtet ihn neu ein, wenn ihr wollt.");
@@ -226,7 +244,7 @@ inline void sendeFahrten(Leitung& l) {
     }
   }
   if (neu) FlitziWeb::sage(neu == 1 ? String("1 Fahrt nach flitzi.fun geschickt.") : String(neu) + " Fahrten nach flitzi.fun geschickt.");
-  sagen(ruhig ? "Alles geschickt." : "Ihr fahrt gerade. Den Rest schicke ich später.");
+  sagen(!ruhig ? String("Ihr fahrt gerade. Den Rest schicke ich später.") : nurHier.empty() ? String("Alles geschickt.") : String("Fertig."));
 }
 
 // Liegt auf flitzi.fun etwas Neueres? Die Antwort bleibt in l.antwort stehen.
@@ -338,8 +356,8 @@ inline void mache(Auftrag t) {
   }
   if (t.art == "schluss") {                            // nur die Flitzi-Nummer, das WLAN bleibt
     Halt h(sperre);
-    for (const char* k : {"id", "key", "bis", "zahl"}) ablage.remove(k);
-    id = schluessel = ""; gesendetBis = 0; gesendet = 0;
+    for (const char* k : {"id", "key", "bis", "zahl", "nurhier"}) ablage.remove(k);
+    id = schluessel = ""; vonVorn();
     meldung = "Flitzi schickt nichts mehr. Eure Fahrten auf flitzi.fun könnt ihr dort löschen.";
     return;
   }
@@ -349,10 +367,13 @@ inline void mache(Auftrag t) {
   if (laden) prozent = 0;                              // ab jetzt wartet loop()
   String name = neuesWlan ? t.wlan : wlan, pw = neuesWlan ? t.wlanPw : wlanPw;
   if (!leise) sagen("Ich verbinde mich mit eurem WLAN …");
+  const bool wetterHolen = t.art == "wetter" || t.art == "wetterAn";
+  if (wetterHolen) wegIst(FlitziWetter::SUCHT);
   bool nurHeim = neuesWlan || t.art == "nachsehen" || t.art == "besuch" || t.art == "daheim" || t.art == "senden0" || !wlan2.length();
   if (!verbinde(name, pw) && (nurHeim || !verbinde(wlan2, wlan2Pw))) {
     trenne();
     if (t.art != "wetter") sendePause.beginne(10 * MINUTE);
+    if (wetterHolen) wegIst(FlitziWetter::OHNE_WLAN);
     prozent = -1;
     if (t.art == "daheim") sagen("Eingeschaltet. Gerade komme ich nicht ins WLAN „" + name + "“, ich versuche es später noch einmal.");
     else if (t.art == "wetterAn") sagen("Eingeschaltet. Gerade komme ich nicht ins WLAN, ich versuche es später noch einmal.");
@@ -370,8 +391,10 @@ inline void mache(Auftrag t) {
     return;
   }
   std::unique_ptr<Leitung> l(new Leitung());           // groß, gehört nicht auf den Stapel
-  if (t.art == "wetter" || t.art == "wetterAn") {
+  if (wetterHolen) {
+    wegIst(FlitziWetter::HOLT);
     bool da = holeWetter(*l);
+    wegIst(da ? FlitziWetter::KEINER : FlitziWetter::OHNE_ANTWORT);
     if (da) wetterPause = 10 * MINUTE;
     if (!leise) sagen(!ortDa() ? "Eingeschaltet. Geht einmal mit Flitzi nach draußen, dann weiß er, wo er ist." : da ? "Eingeschaltet. Das Wetter ist da!" : "Eingeschaltet. Das Wetter kommt gerade nicht an, ich versuche es später noch einmal.");
     l.reset();
@@ -392,7 +415,7 @@ inline void mache(Auftrag t) {
       if (!gut) sagen(l->fehler(0));
       else {
         Halt h(sperre);
-        id = i; schluessel = k; gesendetBis = 0; gesendet = 0;
+        id = i; schluessel = k; vonVorn();
         ablage.putString("id", id); ablage.putString("key", schluessel); merkeStand();
         gemeldet = 0; ablage.putULong64("abz64", 0); ablage.putUInt("abz", 0);
         FlitziWeb::sage("Unsere Flitzi-Nummer ist " + id + ".");
@@ -464,12 +487,12 @@ inline void aufgabe(void*) { for (;;) { schritt(); vTaskDelay(pdMS_TO_TICKS(250)
 inline String stand() {                                // für /netz und die Startseite; Passwörter kommen hier nie vor
   Halt h(sperre);
   using FlitziWeb::intern::json;
-  int alle = FlitziWeb::intern::fahrtenAnzahl;
-  return "{\"orden\":" + String(abzeichenNeu() ? "true" : "false") + ",\"id\":" + json(id) + ",\"wlan\":" + json(wlan) + ",\"fahrten\":" + String(alle) + ",\"gesendet\":" + String(std::min(gesendet, alle))
+  int alle = FlitziWeb::intern::fahrtenAnzahl, hier = std::min((int)nurHier.size(), alle);
+  return "{\"orden\":" + String(abzeichenNeu() ? "true" : "false") + ",\"id\":" + json(id) + ",\"wlan\":" + json(wlan) + ",\"fahrten\":" + String(alle) + ",\"gesendet\":" + String(std::min(gesendet, alle - hier)) + ",\"nurHier\":" + String(hier)
        + ",\"fragt\":" + (fragt ? "true" : "false") + ",\"arbeitet\":" + (arbeitet || auftrag.art.length() ? "true" : "false") + ",\"meldung\":" + json(meldung)
        + ",\"daheim\":" + (daheim ? "true" : "false") + ",\"ip\":" + json(mdns ? WiFi.localIP().toString() : String())
        + ",\"wlan2\":" + json(wlan2) + ",\"wetter\":" + (wetterAn ? "true" : "false") + ",\"ort\":" + (ortDa() ? "true" : "false")
-       + ",\"neu\":" + json(neu) + ",\"laedt\":" + String(prozent) + ",\"version\":" + json(FlitziWeb::intern::VERSION) + "}";
+       + ",\"handy\":" + (WiFi.softAPgetStationNum() ? "true" : "false") + ",\"neu\":" + json(neu) + ",\"laedt\":" + String(prozent) + ",\"version\":" + json(FlitziWeb::intern::VERSION) + "}";
 }
 inline String fuerStatus() { return ",\"netz\":" + stand(); }
 
@@ -477,9 +500,7 @@ static const char NETZ_HTML[] PROGMEM = R"html(
 <style>
 label{display:block;font-weight:700;margin:12px 0 4px}input[type=password],select{width:100%;min-height:52px;border:3px solid #dbe6f2;border-radius:14px;padding:8px 14px;font-size:20px;font-weight:700;color:#1b2a4a;background:#fff}
 input[type=text]{margin:0}.haken{display:flex;gap:12px;align-items:flex-start;font-weight:600;margin:18px 0}.haken input{width:28px;height:28px;flex:none;margin:0}
-.zweit{background:#fff;color:#1b2a4a;border:3px solid #1b2a4a;margin-top:12px}details{margin-top:14px}summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center}summary::-webkit-details-marker{display:none}
-summary::before{content:"\25B8";margin-right:10px;color:#ff7a2f;font-size:24px}details[open]>summary::before{content:"\25BE"}
-.nummer{font-size:40px;font-weight:800;letter-spacing:2px;line-height:1.2;white-space:nowrap;-webkit-user-select:all;user-select:all}#frage{background:#ffc24b;border-color:#ffc24b}#frage h2{font-size:24px}progress{width:100%;height:26px;accent-color:#ff7a2f}
+.zweit{background:#fff;color:#1b2a4a;border:3px solid #1b2a4a;margin-top:12px}#frage{background:#ffc24b;border-color:#ffc24b}#frage h2{font-size:24px}progress{width:100%;height:26px;accent-color:#ff7a2f}
 </style>
 <main>
 <section class="karte" id="frage" hidden><h2>Jetzt am Flitzi bestätigen!</h2><p>Drückt einmal auf seinen Startknopf. So weiß Flitzi, dass ihr es seid.</p></section>
@@ -521,7 +542,8 @@ summary::before{content:"\25B8";margin-right:10px;color:#ff7a2f;font-size:24px}d
 const $=i=>document.getElementById(i);let vorher="",an=false,wt=false;const F=location.pathname=="/netz/fahrten";   // zwei Seiten aus einem Stück: das WLAN und die Fahrten
 function zeig(s){$("da").hidden=!F||!s.id;$("neu").hidden=!F||!!s.id;$("erst").hidden=!!s.wlan;$("neuForm").hidden=!s.wlan;$("kenntKarte").hidden=F||!s.wlan;$("wlanKarte").hidden=F||!!s.wlan;$("kennt").textContent="Flitzi kennt „"+s.wlan+"“.";if($("id").textContent!==s.id)$("id").textContent=s.id;$("frage").hidden=!s.fragt;
 $("meldungKarte").hidden=!s.meldung||s.fragt;$("meldung").textContent=s.meldung;$("weg").hidden=!s.arbeitet;
-$("gesendet").textContent=!s.fahrten?"Noch keine Fahrt gespeichert.":s.gesendet>=s.fahrten?s.orden?"Alle Fahrten sind geschickt. Neue Abzeichen warten noch.":"Alle Fahrten sind geschickt.":!s.wlan?s.gesendet+" von "+s.fahrten+" Fahrten geschickt. Flitzi kennt gerade kein WLAN. Tragt es unter „Einstellen“ bei „Internet verbinden“ ein.":s.gesendet+" von "+s.fahrten+" Fahrten geschickt. Den Rest schickt Flitzi, wenn er in „"+s.wlan+"“ steht und kein Handy verbunden ist.";
+const h=s.nurHier||0,alle=s.gesendet+h>=s.fahrten;
+$("gesendet").textContent=(!s.fahrten?"Noch keine Fahrt gespeichert.":alle&&h?s.gesendet+" von "+s.fahrten+" Fahrten geschickt."+(s.orden?" Neue Abzeichen warten noch.":""):alle?s.orden?"Alle Fahrten sind geschickt. Neue Abzeichen warten noch.":"Alle Fahrten sind geschickt.":!s.wlan?s.gesendet+" von "+s.fahrten+" Fahrten geschickt. Flitzi kennt gerade kein WLAN. Tragt es unter „Einstellen“ bei „Internet verbinden“ ein.":s.gesendet+" von "+s.fahrten+" Fahrten geschickt. "+(s.handy?"Trennt das Handy kurz von Flitzis WLAN: Dann schickt er den Rest von selbst, sobald er in „"+s.wlan+"“ steht. Oder tippt auf „Jetzt schicken“.":"Den Rest schickt Flitzi, sobald er in „"+s.wlan+"“ steht."))+(h?" "+(h==1?"Eine Fahrt nimmt flitzi.fun nicht an. Es gibt sie":h+" Fahrten nimmt flitzi.fun nicht an. Es gibt sie")+" nur auf Flitzi.":"");
 $("wetter").hidden=$("zweites").hidden=F||!s.wlan;$("wetterKnopf").textContent=s.wetter?"Ausschalten":"Einschalten";wt=s.wetter;$("wetterStand").textContent=s.wetter?"An":"Aus";$("daheimStand").textContent=s.daheim?"An":"Aus";$("zweitesStand").textContent=s.wlan2?"Flitzi kennt „"+s.wlan2+"“":"Noch keins eingetragen";$("wetterTipp").hidden=s.wetter;$("wetterOrt").hidden=s.ort;$("zweitesWeg").hidden=!s.wlan2;$("zweitesText").textContent=s.wlan2?"Flitzi kennt auch „"+s.wlan2+"“.":"Merkt sich Flitzi den Hotspot eures Handys, holt er sich auch unterwegs Uhrzeit und Wetter.";
 $("daheim").hidden=F||!s.wlan;$("daheimTipp").hidden=s.daheim;$("daheimAn").textContent=s.daheim?"Ausschalten":"Einschalten";an=s.daheim;
 $("daheimText").textContent=!s.daheim?"Dann öffnet ihr Flitzis Seite auch in „"+s.wlan+"“ und müsst das WLAN nicht mehr wechseln. Das geht, solange Flitzi wach ist.":s.ip?"Hier ist Flitzi jetzt zu finden: http://flitzi.local. Klappt das nicht, nehmt http://"+s.ip+".":"Eingeschaltet. Flitzi geht in „"+s.wlan+"“, sobald er wach ist, still steht und kein Handy mit seinem eigenen WLAN verbunden ist. Dann findet ihr ihn unter http://flitzi.local.";
@@ -530,10 +552,7 @@ if(s.fragt&&vorher!=="f")scrollTo({top:0,behavior:"smooth"});vorher=s.fragt?"f":
 async function stand(){const ab=performance.now();try{const s=await(await fetch("/netz/stand",{cache:"no-store"})).json();if(!veraltet(ab))zeig(s)}catch(e){$("weg").hidden=false}}
 async function tun(d){document.querySelectorAll("main button").forEach(b=>b.disabled=true);try{const r=await tipp(fetch("/netz/tun",{method:"POST",body:d}));if(!r.ok)alert(await r.text())}catch(e){}setTimeout(stand,260)}
 document.querySelectorAll("form").forEach(f=>f.onsubmit=e=>{e.preventDefault();document.activeElement.blur();const d=new URLSearchParams(new FormData(f));d.set("art",f.dataset.art);tun(d)});
-// Ohne https gibt es keine Zwischenablage, darum der alte Weg über ein Textfeld
-$("kopieren").onclick=()=>{const b=$("kopieren"),t=document.createElement("textarea");t.value=$("id").textContent;t.readOnly=true;t.style.cssText="position:fixed;top:0;left:0;opacity:0;font-size:16px";
-document.body.append(t);t.select();t.setSelectionRange(0,99);let ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();
-if(!ok)getSelection().selectAllChildren($("id"));b.textContent=ok?"Kopiert!":"Markiert. Jetzt „Kopieren“ antippen";setTimeout(()=>b.textContent="Nummer kopieren",4000)};
+$("kopieren").onclick=e=>kopiere(e.currentTarget,$("id"));
 $("senden").onclick=()=>tun(new URLSearchParams({art:"senden"}));
 $("daheimAn").onclick=()=>tun(new URLSearchParams({art:an?"daheimAus":"daheim"}));
 $("wetterKnopf").onclick=()=>tun(new URLSearchParams({art:wt?"wetterAus":"wetterAn"}));
@@ -638,7 +657,7 @@ inline void start(fs::FS& dateisystem, const char* pfad) {
   ablage.begin("netz", false);
   wlan = ablage.getString("wlan", ""); wlanPw = ablage.getString("wlanpw", "");
   id = ablage.getString("id", ""); schluessel = ablage.getString("key", "");
-  gesendetBis = ablage.getUInt("bis", 0); gesendet = ablage.getInt("zahl", 0); gemeldet = ablage.getULong64("abz64", ablage.getUInt("abz", 0));
+  ladeStand(); gemeldet = ablage.getULong64("abz64", ablage.getUInt("abz", 0));
   daheim = ablage.getBool("daheim", false);
   wlan2 = ablage.getString("wlan2", ""); wlan2Pw = ablage.getString("wlan2pw", "");
   wetterAn = ablage.getBool("wetter", false);
@@ -686,7 +705,18 @@ inline void wetterBald() {
   if (wetter().himmel != FlitziStartbild::KEINS || (zuletzt && millis() - zuletzt < 2 * intern::MINUTE)) return;
   zuletzt = millis() | 1; intern::wetterAb = millis(); intern::wetterPause = 10 * intern::MINUTE;
 }
+// Was zeigt das Display beim Wetterholen? Solange ein Handy in Flitzis WLAN ist, fragt er nicht, es flöge sonst raus.
+// Ist es weg, fragt er von selbst: wetterAb ist dann schon vorbei.
+inline FlitziWetter::Weg wetterWeg() {
+  const FlitziWetter::Weg w = intern::wetterWeg;
+  if (w == FlitziWetter::SUCHT || w == FlitziWetter::HOLT) return w;
+  return WiFi.softAPgetStationNum() ? FlitziWetter::HANDY : w;
+}
+inline int wetterWegSekunden() { return (millis() - intern::wetterWegSeit) / 1000; }
+inline void wetterNochmal() { intern::wegIst(FlitziWetter::KEINER); intern::wetterPause = 10 * intern::MINUTE; intern::wetterAb = millis(); }
 inline bool wetterAn() { return intern::wetterAn; }
+// Es warten Fahrten, aber ein Handy in Flitzis WLAN hält ihn auf
+inline bool handyHaeltAuf() { return intern::id.length() && intern::wlan.length() && intern::etwasOffen() && WiFi.softAPgetStationNum(); }
 inline bool hatWlan() { return intern::wlan.length(); }
 inline bool ortDa() { return intern::ortDa(); }
 inline float breite() { return intern::ortBreite / 10.0f; }
@@ -708,11 +738,18 @@ inline void ja() {
 // Zum Löschen der Fahrten: nur wenn dateiFrei() true liefert, danach geloescht() und dateiFertig().
 inline bool dateiFrei() { return xSemaphoreTake(intern::dateiSperre, 0) == pdTRUE; }
 inline void dateiFertig() { xSemaphoreGive(intern::dateiSperre); }
-inline void geloescht() { intern::ende = 0; intern::gesendetBis = 0; intern::gesendet = 0; intern::merkeStand(); }
+inline void geloescht() { intern::Halt h(intern::sperre); intern::ende = 0; intern::vonVorn(); intern::merkeStand(); }
 // Eine einzelne Fahrt von a bis b ist aus der Datei verschwunden: Alles dahinter rutscht nach vorn.
 inline void geloescht(size_t a, size_t b) {
-  intern::ende = intern::ende - (b - a);
-  if (a < intern::gesendetBis) { intern::gesendetBis -= b - a; if (intern::gesendet > 0) intern::gesendet--; intern::merkeStand(); }
+  using namespace intern;
+  Halt h(sperre);
+  ende = ende - (b - a);
+  if (a >= gesendetBis) return;
+  gesendetBis -= b - a;
+  auto hier = std::find(nurHier.begin(), nurHier.end(), a);
+  if (hier != nurHier.end()) nurHier.erase(hier); else if (gesendet > 0) gesendet--;
+  for (uint32_t& anfang : nurHier) if (anfang > a) anfang -= b - a;
+  merkeStand();
 }
 
 }  // namespace FlitziNetz

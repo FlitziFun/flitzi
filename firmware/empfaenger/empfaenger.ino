@@ -7,15 +7,18 @@
 // zehnmal in der Sekunde, und im Werkzeug „Geheimcode“ verschickt er Wörter.
 //
 // Je Ereignis geht eine Zeile JSON über das Kabel. Die Seite dazu: web/seite/empfaenger.html und empfaenger.js
-//   {"art":"puls","sekunden":12,"fassung":8,"absturz":0,"code":"3C4D","zeigt":0}   jede Sekunde, damit die Seite merkt, dass er noch da ist
+//   {"art":"puls","sekunden":12,"fassung":10,"absturz":0,"code":"3C4D","zeigt":0,"stumm":0}   jede Sekunde, damit die Seite merkt, dass er noch da ist
 //                                                             absturz 1: Er ist von selbst neu gestartet, weil etwas schiefging
 //                                                             code: für die Flitzis, zeigt 1: Er steht gerade groß auf dem Display
+//                                                             stumm 1: Die Töne sind bei allen Flitzis im Klassen-Modus aus
 //   {"art":"wert","wer":"3c4d","team":3,"dbm":-60,"was":2,"fest":1,"nr":17,"werte":[24]}   ein Messwert, siehe FlitziMesspost.h. fest 1: Ergebnis
 //                                                             Dasselbe Ergebnis kann zweimal kommen, dann mit derselben Nummer
 //   {"art":"da","wer":"3c4d","kanal":6}                       keiner ruft, aber das WLAN dieses Flitzis ist zu sehen. kanal 0: keins
 //   {"art":"freund","wer":"3c4d","dbm":-61}                   ein Flitzi ruft nach Freunden
 //   {"art":"heisst","wer":"3c4d","text":"Blitz"}              diesen Namen schickt Flitzi selbst mit, leer: keinen
 //   {"art":"klasse","wer":"3c4d","team":3,"dbm":-60}          ein Flitzi im Klassen-Modus ist da
+//   {"art":"lage","wer":"3c4d","team":3,"dbm":-60,"werkzeug":2,"schritt":1}   das hat er offen, siehe Werkzeug und Schritt in FlitziForschen.h
+//                                                             Nur von Flitzis mit seinem Code, sie hören auf „alle“
 //   {"art":"mess","wer":"3c4d","team":3,"dbm":-58}            ein Messruf aus dem Werkzeug „Funk“, Team 0: zu Hause
 //   {"art":"wort","wer":"3c4d","team":3,"dbm":-58,"text":"IOLWCL"}
 //   {"art":"name","wer":"3c4d","text":"Blitz"}                so heißt er hier, leer: wieder ohne Namen
@@ -23,6 +26,7 @@
 //   {"art":"voll"}                                            mehr Namen merkt er sich nicht
 //   {"art":"stumm"}                                           der Funk startet nicht
 // Die Seite schickt „?“ (alle Namen noch einmal), „name 3c4d Blitz“, „suche 3c4d 1“ (0: Schluss damit) und „code 1“ (0: wieder die Flitzis).
+// Für alle Flitzis im Klassen-Modus mit seinem Code: „alle oeffne 2“, „alle starte 2“, „alle halte“ und „alle stumm 1“ (0: Töne an).
 #include <WiFi.h>
 #include <Preferences.h>
 #include "Display.h"
@@ -30,7 +34,7 @@
 #include "Kanalsuche.h"
 #include "Tippen.h"
 
-#define FASSUNG "8"                                       // als Text: tools/seite.py liest die Nummer aus der fertigen Datei
+#define FASSUNG "10"                                      // als Text: tools/seite.py liest die Nummer aus der fertigen Datei
 static const int KNOPF = 0;                               // BOOT, dreht das Bild um
 static Preferences ablage;
 static Senderliste liste;
@@ -85,9 +89,18 @@ void antippen() {
   if (i >= 0) suche(liste.liste[i].wer, Senderliste::sucheJetzt(liste.liste[i], millis()) != RUFT);
 }
 
-// „?“, „name 3c4d Blitz“, „suche 3c4d 1“ oder „code 1“
+// „alle oeffne 2“, „alle starte 2“, „alle halte“ oder „alle stumm 1“, siehe FlitziKlassenruf.h
+void fuerAlle(const char* was) {
+  unsigned nr;
+  if (sscanf(was, "oeffne %1u", &nr) == 1) EmpfangsFunk::anAlle(FlitziKlassenruf::OEFFNE, nr);
+  else if (sscanf(was, "starte %1u", &nr) == 1) EmpfangsFunk::anAlle(FlitziKlassenruf::STARTE, nr);
+  else if (sscanf(was, "stumm %1u", &nr) == 1) { EmpfangsFunk::stumm(nr); puls(); }
+  else if (!strncmp(was, "halte", 5)) EmpfangsFunk::anAlle(FlitziKlassenruf::HALTE, 0);
+}
+// „?“, „name 3c4d Blitz“, „suche 3c4d 1“, „code 1“ oder etwas für alle
 void erledige(const char* was) {
   if (*was == '?') { for (int i = 0; i < Namen::anzahl; i++) meldeName(Namen::liste[i].wer, Namen::liste[i].name); return; }
+  if (!strncmp(was, "alle ", 5)) return fuerAlle(was + 5);
   unsigned wer, an; int bis = 0;
   if (sscanf(was, "suche %4x %1u", &wer, &an) == 2) return suche(wer, an);
   if (sscanf(was, "code %1u", &an) == 1) return zeigeCode(an);
@@ -124,6 +137,7 @@ void rufeLesen() {
       Namen::uebernimm(name, r.text); liste.heisst(r.wer, name);
       melde("{\"art\":\"heisst\",\"wer\":\"%04x\",\"text\":\"%s\"}", r.wer, name);
     } else if (r.art == EmpfangsFunk::KLASSE) melde("{\"art\":\"klasse\",\"wer\":\"%04x\",\"team\":%d,\"dbm\":%d}", r.wer, r.team, r.dbm);
+    else if (r.art == EmpfangsFunk::LAGE) melde("{\"art\":\"lage\",\"wer\":\"%04x\",\"team\":%d,\"dbm\":%d,\"werkzeug\":%d,\"schritt\":%d}", r.wer, r.team, r.dbm, r.werkzeug, r.schritt);
     else if (r.art == EmpfangsFunk::MESS) melde("{\"art\":\"mess\",\"wer\":\"%04x\",\"team\":%d,\"dbm\":%d}", r.wer, r.team, r.dbm);
     else { nurHarmloses(r.text); melde("{\"art\":\"wort\",\"wer\":\"%04x\",\"team\":%d,\"dbm\":%d,\"text\":\"%s\"}", r.wer, r.team, r.dbm, r.text); }
   }
@@ -153,7 +167,7 @@ bool abgestuerzt() {
 
 void puls() {
   if (codeSeit && millis() - codeSeit > CODE_LANG) codeSeit = 0;
-  melde("{\"art\":\"puls\",\"sekunden\":%lu,\"fassung\":" FASSUNG ",\"absturz\":%d,\"code\":\"%04X\",\"zeigt\":%d}", (unsigned long)(millis() / 1000), abgestuerzt(), EmpfangsFunk::code(), codeSeit != 0);
+  melde("{\"art\":\"puls\",\"sekunden\":%lu,\"fassung\":" FASSUNG ",\"absturz\":%d,\"code\":\"%04X\",\"zeigt\":%d,\"stumm\":%d}", (unsigned long)(millis() / 1000), abgestuerzt(), EmpfangsFunk::code(), codeSeit != 0, EmpfangsFunk::istStumm());
 }
 void pulsJedeSekunde() {
   static uint32_t letzter = 0;
@@ -194,6 +208,7 @@ void loop() {
   rufeLesen();
   werteLesen();
   EmpfangsFunk::melden();
+  EmpfangsFunk::rufeAlle(millis());
   suchen();
   antippen();
   sucheWennStill();

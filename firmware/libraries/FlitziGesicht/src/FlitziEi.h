@@ -99,7 +99,7 @@ template <class D> void loeffel(D& d) {
   d.setFont(u8g2_font_6x10_tf);
   snprintf(z, sizeof z, "Stufe %d", nr); mitte(d, 104, 8, z);
   if (lage == RUHIG) mitte(d, 104, 44, "Ganz"); else { snprintf(z, sizeof z, "von %d", SCHRITTE); mitte(d, 104, 44, z); }
-  if (lage == RUHIG) mitte(d, 104, 55, "flach!");
+  if (lage == RUHIG) mitte(d, 104, 55, "flach!"); else { d.setFont(u8g2_font_5x8_tf); mitte(d, 103, 54, "Schritten"); }
 }
 }  // namespace intern
 
@@ -170,7 +170,7 @@ template <class D> void zeichne(D& d, uint32_t jetzt) {
   if (lage == ZIEL) { geschafft(d, jetzt - seit); return; }
   d.drawCircle(97, 27, 26); d.drawCircle(97, 27, 25);
   ei(d, 97 - lroundf(x), 27 + lroundf(y), hypotf(x, y) > 11);
-  char z[20]; snprintf(z, sizeof z, "Knopf: Los!");
+  char z[20]; if (jetzt / 2000 % 2) snprintf(z, sizeof z, "Knopf: Los!"); else snprintf(z, sizeof z, "%d Schritte", SCHRITTE);
   d.setFont(u8g2_font_5x8_tf); mitte(d, 97, 63, z);
 }
 

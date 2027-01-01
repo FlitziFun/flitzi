@@ -5,16 +5,18 @@
 //   while (FlitziSinne::fuehlt(bno, wert)) …   // statt bno.getSensorEvent(&wert)
 //   FlitziSinne::schweigt()                    // true: Der Sensor meldet sich nicht mehr, FlitziSinne startet ihn von selbst neu
 //   FlitziSinne::magnet(bno, true);            // misst auch Magnetkraft, für die Forscher-Werkzeuge
+//   FlitziSinne::norden(bno, true);            // sucht mit dem Magnetsensor Norden, für das Werkzeug „Kompass“
 //   FlitziSinne::hoere(gps);                   // nach gps.encode(…), einmal pro loop()
 //   FlitziSinne::tempo   // km/h, 0 ohne aktuellen Empfang oder wenn nur das GPS zappelt: für Nadel und Gesicht
 //   FlitziSinne::sicher  // km/h, auf das man sich verlassen kann: für Top und Rekord
 #pragma once
 #include <Adafruit_BNO08x.h>
 #include <Wire.h>
+#include "FlitziEinbau.h"
 
 namespace FlitziSinne {
 
-static bool sensorDa = false, mitDrehung = false, mitMagnet = false;
+static bool sensorDa = false, mitDrehung = false, mitMagnet = false, mitNorden = false;
 static float tempo = 0, sicher = 0;
 static float wackeln = 0;                             // so stark wird er gerade bewegt, m/s² im Schnitt der letzten 2 Sekunden
 static uint32_t wackelZeit = 0;                       // letzte Messung davon, 0: noch keine
@@ -23,6 +25,7 @@ static uint32_t gemessen[3] = {0, 0, 0};              // wann zuletzt: Beschleun
 static uint32_t gefragt = 0, versucht = 0;            // letzter Aufruf von fuehlt(), letzter Versuch ihn zu wecken
 static int versuche = 0;
 static bool stumm = false;
+static int neustarts = 0;                             // so oft fing der Sensor von vorne an. Danach zählt auch die Drehung neu
 static long schrittStand = -1;                        // Zählerstand im Sensor, -1: noch keiner
 
 inline void einschalten(Adafruit_BNO08x& bno) {
@@ -33,6 +36,7 @@ inline void einschalten(Adafruit_BNO08x& bno) {
   schrittStand = -1;
   if (mitDrehung) bno.enableReport(SH2_GAME_ROTATION_VECTOR, 20000);   // Lage im Raum ohne Magnet: Schatz-Kompass
   if (mitMagnet) bno.enableReport(SH2_MAGNETIC_FIELD_UNCALIBRATED, 20000);
+  if (mitNorden) bno.enableReport(SH2_ROTATION_VECTOR, 20000);
 }
 
 // Magnetkraft nur, solange sie jemand braucht. Unbereinigt: Sonst lernt der Sensor den Magneten nach einer Weile und zeigt ihn nicht mehr.
@@ -40,6 +44,13 @@ inline void magnet(Adafruit_BNO08x& bno, bool an) {
   if (an == mitMagnet || !sensorDa) return;
   mitMagnet = an;
   bno.enableReport(SH2_MAGNETIC_FIELD_UNCALIBRATED, an ? 20000 : 0);   // 0 schaltet ihn ab
+}
+
+// Lage im Raum mit Magnet, null ist magnetisch Norden. Der Sensor misst sich dabei selbst ein, wenn man ihn dreht
+inline void norden(Adafruit_BNO08x& bno, bool an) {
+  if (an == mitNorden || !sensorDa) return;
+  mitNorden = an;
+  bno.enableReport(SH2_ROTATION_VECTOR, an ? 20000 : 0);
 }
 
 // Ist er am Kabel überhaupt zu hören? Sonst wartet die Bibliothek beim Einschalten für immer.
@@ -81,10 +92,22 @@ inline void wache(Adafruit_BNO08x& bno) {
   Wire.endTransmission();
 }
 
+// Sitzt der Sensor verdreht in der Box, stimmt die Richtung ab hier für alle, die etwas damit rechnen
+inline void richte(sh2_SensorValue_t& wert) {
+  if (!FlitziEinbau::viertel) return;
+  auto& u = wert.un;
+  if (wert.sensorId == SH2_ACCELEROMETER) FlitziEinbau::richte(u.accelerometer.x, u.accelerometer.y);
+  else if (wert.sensorId == SH2_LINEAR_ACCELERATION) FlitziEinbau::richte(u.linearAcceleration.x, u.linearAcceleration.y);
+  else if (wert.sensorId == SH2_GYROSCOPE_CALIBRATED) FlitziEinbau::richte(u.gyroscope.x, u.gyroscope.y);
+  else if (wert.sensorId == SH2_GAME_ROTATION_VECTOR) FlitziEinbau::richteLage(u.gameRotationVector.real, u.gameRotationVector.i, u.gameRotationVector.j, u.gameRotationVector.k);
+  else if (wert.sensorId == SH2_ROTATION_VECTOR) FlitziEinbau::richteLage(u.rotationVector.real, u.rotationVector.i, u.rotationVector.j, u.rotationVector.k);
+}
+
 inline bool fuehlt(Adafruit_BNO08x& bno, sh2_SensorValue_t& wert) {
   if (!sensorDa) return false;
-  if (bno.wasReset()) einschalten(bno);               // nach einem Neustart schweigt der Sensor sonst
+  if (bno.wasReset()) { neustarts++; einschalten(bno); }               // nach einem Neustart schweigt der Sensor sonst
   if (!bno.getSensorEvent(&wert)) { wache(bno); return false; }
+  richte(wert);
   if (wert.sensorId == SH2_ACCELEROMETER) gemessen[0] = millis();
   else if (wert.sensorId == SH2_LINEAR_ACCELERATION) gemessen[1] = millis();
   else if (wert.sensorId == SH2_GYROSCOPE_CALIBRATED) gemessen[2] = millis();

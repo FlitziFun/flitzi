@@ -1,7 +1,7 @@
 // FlitziFelder: was rechts neben dem Gesicht steht. Jede Aktivität hat einen großen Wert und bis zu drei kleine, die sich
 // darunter abwechseln. Aussuchen kann man sie am Handy.
 //
-//   FlitziFelder::Mess m;  m.punkt(art, sekunde, ort, lat, lon, tempo, sprung);   // bei jedem Punkt im Logbuch, rechnet wie logbuch.html
+//   FlitziFelder::Mess m;  m.punkt(art, sekunde, ort, lat, lon, tempo, sprung);   // bei jedem Punkt im Logbuch, rechnet wie das Logbuch (web/seite/logbuch/lesen.js)
 //   FlitziFelder::Wahl w = FlitziFelder::VOREIN[art];
 //   FlitziFelder::zahl(oled, w.haupt, stand, "412 Schritte");
 // Nach <U8g2lib.h> einbinden. Ist der große Wert das Tempo, zeichnet FlitziTacho.
@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "FlitziOben.h"
 
 namespace FlitziFelder {
 enum Feld : uint8_t { TEMPO, TOP, REKORD, WEG, ZEIT, SCHRITTE, HOEHE, RUNDEN, RUNDE, BESTE, OBEN, LAENGSTE, SPRUENGE, BUCKEL, GANGART, KNOTEN, LAGE, SERIE, LANGSERIE, LUFT, HOCH, FELDER, LEER = 255 };
@@ -45,12 +46,14 @@ struct Mess {
   float meter = 0;
   int runden = 0, spruenge = 0;
   long letzte = 0, beste = 0, laengste = 0, obenSeit = -1, jetzt = 0;
+  void pause() { nachPause = true; }                         // was sich der Ort in der Pause bewegt, zählt nicht zum Weg
   void punkt(int art, long s, bool ort, double lat, double lon, float tempo, bool sprung) {
     jetzt = s;
     if (sprung) spruenge++;
     if (tempo < 2) obenSeit = -1; else { if (obenSeit < 0) obenSeit = s; if (s - obenSeit > laengste) laengste = s - obenSeit; }
     if (!ort) return;
     if (!orte++) { startLat = vorLat = lat; startLon = vorLon = lon; rundeAb = s; return; }
+    if (nachPause) { nachPause = false; vorLat = lat; vorLon = lon; }
     float m = abstand(vorLat, vorLon, lat, lon);
     if (art < 7 || m >= 5) { meter += m; vorLat = lat; vorLon = lon; }
     if (art != 2) return;
@@ -62,7 +65,7 @@ struct Mess {
  private:
   int orte = 0;
   long rundeAb = 0;
-  bool weg = false;
+  bool weg = false, nachPause = false;
   double startLat = 0, startLon = 0, vorLat = 0, vorLon = 0;
   static float abstand(double a, double o, double lat, double lon) {
     double x = (lon - o) * 111320 * cos(lat * 3.14159265358979 / 180), y = (lat - a) * 110540;
@@ -132,13 +135,13 @@ template <class D> void zahl(D& d, uint8_t f, const Stand& s, const char* text) 
   char z[12]; const char* e;
   wert(z, sizeof z, f, s, e);
   d.setFont(u8g2_font_5x7_tf);
-  d.drawUTF8(93 - d.getUTF8Width(KURZ[f]) / 2, 8, KURZ[f]);
+  d.drawUTF8(93 - d.getUTF8Width(KURZ[f]) / 2, 8 + FlitziOben::rueck(10), KURZ[f]);
   d.setFont(u8g2_font_helvB08_tf);
   int be = *e ? d.getUTF8Width(e) + 2 : 0;
   if (f == GANGART) {                               // ein Wort, keine Zahl
     d.setFont(u8g2_font_helvB14_tf);
     if (d.getUTF8Width(z) > 56) d.setFont(u8g2_font_helvB12_tf);
-    d.drawUTF8(97 - d.getUTF8Width(z) / 2, 35, z);
+    d.drawUTF8(97 - d.getUTF8Width(z) / 2, 35 + FlitziOben::rueck(4), z);
     d.drawLine(68, 47, 126, 47);
     if (text) unten(d, text, 60);
     return;
@@ -147,9 +150,9 @@ template <class D> void zahl(D& d, uint8_t f, const Stand& s, const char* text) 
   int b = d.getStrWidth(z);
   if (b + be > 60) { d.setFont(u8g2_font_logisoso16_tn); b = d.getStrWidth(z); }
   int x = 97 - (b + be) / 2;
-  d.drawStr(x, 41, z);
+  d.drawStr(x, 41 + FlitziOben::rueck(3), z);
   d.setFont(u8g2_font_helvB08_tf);
-  if (*e) d.drawUTF8(x + b + 2, 41, e);
+  if (*e) d.drawUTF8(x + b + 2, 41 + FlitziOben::rueck(3), e);
   d.drawLine(68, 47, 126, 47);
   if (text) unten(d, text, 60);
 }
@@ -160,7 +163,7 @@ template <class D> void allein(D& d, const Wahl& w, const Stand& s, const char* 
   wert(z, sizeof z, w.haupt, s, e);
   if (!*e || w.haupt == TOP || w.haupt == REKORD || w.haupt == HOEHE || w.haupt == ZEIT) {   // sonst sagt die Einheit schon, was es ist
     d.setFont(u8g2_font_5x7_tf);
-    d.drawUTF8(93 - d.getUTF8Width(KURZ[w.haupt]) / 2, 8, KURZ[w.haupt]);
+    d.drawUTF8((FlitziOben::belegt ? 40 : 93) - d.getUTF8Width(KURZ[w.haupt]) / 2, 8, KURZ[w.haupt]);
   }
   const uint8_t* einheit = w.haupt == LAGE ? u8g2_font_helvB18_tf : u8g2_font_helvB10_tf;
   d.setFont(einheit);

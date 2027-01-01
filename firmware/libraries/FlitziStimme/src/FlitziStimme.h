@@ -26,7 +26,9 @@
 //
 // Dazu ein kleines Schlagzeug, das über die Stimme gemischt wird:
 //
-//   FlitziStimme::trommel(FlitziStimme::TROMMEL_TIEF);   // auch TROMMEL_HOCH und BECKEN
+//   FlitziStimme::trommel(FlitziStimme::TROMMEL_TIEF);   // auch TROMMEL_HOCH, BECKEN und KNUSPER, ein Biss in den Keks
+//
+//   FlitziStimme::klavierton(60);                        // ein Ton vom Klavier, 60 ist das mittlere C
 //
 // Und ein Ton, der stehen bleibt, für Experimente mit Tönen:
 //
@@ -41,7 +43,7 @@
 
 namespace FlitziStimme {
 
-enum Laut { HALLO, PLAPPERN, FRAGE, JA, FREUDE, WUIII, SCHRECK, BRUMMEL, SCHWINDEL, TRAURIG, MUEDE, REKORD, SCHNARCHEN, AUFWACHEN, NEIN, KICHERN, HIER, PIEP, ANZAHL_LAUTE };
+enum Laut { HALLO, PLAPPERN, FRAGE, JA, FREUDE, WUIII, SCHRECK, BRUMMEL, SCHWINDEL, TRAURIG, MUEDE, REKORD, SCHNARCHEN, AUFWACHEN, NEIN, KICHERN, HIER, PIEP, HOPP, DUCKEN, BUMS, ANZAHL_LAUTE };
 
 static const int RATE = 16000;   // Samples pro Sekunde
 
@@ -146,6 +148,15 @@ static void plane(Laut l) {
     case PIEP:         // Countdown: ein kurzer lauter Ton
       dazu(1000, 1000, 170, GLEITEN, 1.6f);
       break;
+    case HOPP:         // hüpft: kurz nach oben
+      dazu(480, 1250, 110);
+      break;
+    case DUCKEN:       // duckt sich: kurz nach unten
+      dazu(900, 380, 120);
+      break;
+    case BUMS:         // stolpert
+      dazu(700, 180, 320);
+      break;
     default: break;
   }
   nr = 0; pos = 0;
@@ -196,12 +207,19 @@ inline int erzeuge(int16_t* puffer, int n) {
 }
 
 // ---------------------------------------------------------------- Schlagzeug
-enum Schlag { TROMMEL_TIEF, TROMMEL_HOCH, BECKEN };
+enum Schlag { TROMMEL_TIEF, TROMMEL_HOCH, BECKEN, KNUSPER, KLAVIERTON };   // ab KLAVIERTON: dazu kommt die Midi-Nummer
 
 namespace intern {
-// Bis zu 3 Schläge klingen gleichzeitig aus
-struct Klang { int art; uint32_t pos; float phase; };
-static Klang klaenge[3] = {{-1, 0, 0}, {-1, 0, 0}, {-1, 0, 0}};
+// Bis zu 5 Schläge und Klaviertöne klingen gleichzeitig aus
+struct Klang { int art = -1; uint32_t pos = 0; float phase = 0, laut = 0; };
+static const int KLAENGE = 5;
+static Klang klaenge[KLAENGE];
+static bool trommelt() { for (auto& k : klaenge) if (k.art >= 0) return true; return false; }
+// Eine Klavierwelle als Tabelle, Grundton und ein paar Obertöne: So viele Sinus je Sample wären dem Board zu viel
+static float klavierwelle[256];
+static void stimmeKlavier() {
+  for (int i = 0; i < 256; i++) { const float w = i * 6.2831853f / 256; klavierwelle[i] = sinf(w) + 0.42f * sinf(2 * w) + 0.18f * sinf(3 * w) + 0.08f * sinf(4 * w); }
+}
 static uint32_t rauschWert = 99;
 static float rauschAlt = 0;
 static float rauschen() {
@@ -214,24 +232,36 @@ static float rauschen() {
 inline void schlage(Schlag art) {
   using namespace intern;
   int frei = 0;
-  for (int i = 0; i < 3; i++) { if (klaenge[i].art < 0) { frei = i; break; } if (klaenge[i].pos > klaenge[frei].pos) frei = i; }
-  klaenge[frei] = {(int)art, 0, 0};
+  if (art >= KLAVIERTON && klavierwelle[64] == 0) stimmeKlavier();
+  for (int i = 0; i < KLAENGE; i++) { if (klaenge[i].art < 0) { frei = i; break; } if (klaenge[i].pos > klaenge[frei].pos) frei = i; }
+  klaenge[frei].art = art; klaenge[frei].pos = 0; klaenge[frei].phase = 0; klaenge[frei].laut = 0.3f;
 }
 
 // Mischt die laufenden Schläge in puffer (n Samples). Gibt zurück, ob noch etwas klingt.
 inline bool mische(int16_t* puffer, int n) {
   using namespace intern;
   bool klingt = false;
-  for (int k = 0; k < 3; k++) {
-    Klang& s = klaenge[k];
+  for (Klang& s : klaenge) {
     if (s.art < 0) continue;
+    const float hertz = s.art >= KLAVIERTON ? 440 * powf(2, (s.art - KLAVIERTON - 69) / 12.0f) : 0;
+    const float abfall = expf(-(1.6f + hertz / 330) / RATE);      // hohe Töne verklingen schneller
     for (int i = 0; i < n; i++) {
       float t = (float)s.pos / RATE, w;
       float r = rauschen(), hell = r - rauschAlt;   // Rauschen ohne Tiefen: zischt
       rauschAlt = r;
-      if (s.art == BECKEN) {
+      if (s.art >= KLAVIERTON) {
+        w = klavierwelle[(int)(s.phase * 256) & 255] * s.laut;
+        s.phase += hertz / RATE; if (s.phase >= 1) s.phase -= 1;
+        s.laut *= abfall;
+        if (s.laut < 0.003f) { s.art = -1; break; }
+      } else if (s.art == BECKEN) {
         w = hell * 0.5f * expf(-t * 9) + sinf(t * 6.2832f * 5300) * 0.08f * expf(-t * 14);
         if (t > 0.45f) { s.art = -1; break; }
+      } else if (s.art == KNUSPER) {   // drei kurze, dumpfe Knackser
+        const float seit = t < 0.022f ? t : t < 0.048f ? t - 0.022f : t - 0.048f;
+        s.phase += (r - s.phase) * 0.36f;
+        w = s.phase * 2.4f * expf(-seit * 167) * (t < 0.022f ? 1 : 0.7f);
+        if (t > 0.08f) { s.art = -1; break; }
       } else {   // Trommel: Ton fällt schnell ab, dazu ein kurzer Klack vom Stock
         float f0 = s.art == TROMMEL_TIEF ? 330 : 520;
         float f = f0 * (0.5f + 0.5f * expf(-t * 30));
@@ -292,23 +322,33 @@ static volatile bool spricht = false;
 static volatile uint8_t schlagListe[8];
 static volatile uint8_t schlagRein = 0, schlagRaus = 0;
 
+static volatile bool verliehen = false, rechnet = false, borgt = false;   // siehe dazu()
+
+// Die nächsten n Samples von allem, was Flitzi gerade sagt und trommelt. Gibt zurück, ob etwas klingt.
+static bool fuelle(int16_t* puffer, int n) {
+  int w = wunsch;
+  if (w >= 0) { wunsch = -1; zufallsStart(esp_random()); plane((Laut)w); spricht = true; }
+  while (schlagRaus != schlagRein) { schlage((Schlag)schlagListe[schlagRaus]); schlagRaus = (schlagRaus + 1) & 7; }
+  if (!spricht && !trommelt() && !dauerHertz && dauerLaut <= 0) return false;
+  int da = spricht ? erzeuge(puffer, n) : 0;
+  if (da == 0) spricht = false;
+  for (int i = da; i < n; i++) puffer[i] = 0;           // Rest mit Stille füllen
+  mische(puffer, n);                                    // Schlagzeug obendrauf
+  summe(puffer, n);
+  return true;
+}
+
 static void aufgabe(void*) {
   static int16_t puffer[256];
   for (;;) {
-    int w = wunsch;
-    if (w >= 0) { wunsch = -1; zufallsStart(esp_random()); plane((Laut)w); spricht = true; }
-    while (schlagRaus != schlagRein) { schlage((Schlag)schlagListe[schlagRaus]); schlagRaus = (schlagRaus + 1) & 7; }
-    bool trommelt = klaenge[0].art >= 0 || klaenge[1].art >= 0 || klaenge[2].art >= 0;
     static bool lief = false;
-    if (spricht || trommelt || dauerHertz || dauerLaut > 0) {
-      int n = spricht ? erzeuge(puffer, 256) : 0;
-      if (n == 0) spricht = false;
-      for (int i = n; i < 256; i++) puffer[i] = 0;      // Rest mit Stille füllen
-      mische(puffer, 256);                              // Schlagzeug obendrauf
-      summe(puffer, 256);
+    rechnet = true;
+    const bool frei = !verliehen && !borgt, klingt = frei && fuelle(puffer, 256);
+    rechnet = false;
+    if (klingt) {
       i2s->write((uint8_t*)puffer, sizeof(puffer));
       lief = true;
-    } else if (lief) {   // fertig: einmal Stille hinterher, damit nichts nachbrummt
+    } else if (lief && frei) {   // fertig: einmal Stille hinterher, damit nichts nachbrummt
       for (int i = 0; i < 256; i++) puffer[i] = 0;
       i2s->write((uint8_t*)puffer, sizeof(puffer));
       lief = false;
@@ -332,6 +372,22 @@ inline void sage(Laut l) { intern::wunsch = (int)l; }
 inline void trommel(Schlag art) {
   intern::schlagListe[intern::schlagRein] = (uint8_t)art;
   intern::schlagRein = (intern::schlagRein + 1) & 7;
+}
+
+// Ein Ton vom Klavier, 60 ist das mittlere C. Kehrt sofort zurück.
+inline void klavierton(int midi) { trommel((Schlag)(KLAVIERTON + midi)); }
+
+// Stimme und Musik zugleich: Solange die Stimme verliehen ist, schreibt sie nicht selbst in den Lautsprecher.
+// Dann holt FlitziKlavier sie mit dazu() ab und mischt sie in die Musik. Sonst schrieben beide abwechselnd, und es klänge zerhackt.
+inline void verleihe(bool an) { intern::verliehen = an; }
+inline bool dazu(int16_t* puffer, int n) {
+  using namespace intern;
+  static int16_t eigen[256];
+  borgt = true;
+  const bool klingt = verliehen && !rechnet && n <= 256 && fuelle(eigen, n);
+  borgt = false;
+  if (klingt) for (int i = 0; i < n; i++) { float v = puffer[i] + eigen[i] * 0.7f; puffer[i] = (int16_t)(v > 32000 ? 32000 : (v < -32000 ? -32000 : v)); }
+  return klingt;
 }
 
 // Redet Flitzi gerade?

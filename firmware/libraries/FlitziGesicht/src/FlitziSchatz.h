@@ -110,7 +110,7 @@ template <class GPS> bool lauf(GPS& gps) {
     return false;
   }
   if (intern::phase != SUCHEN) return false;
-  if (gps.course.isUpdated() && empfang(gps)) FlitziKompass::gehe(gps.course.deg(), gps.speed.kmph());
+  if (gps.course.isUpdated() && empfang(gps)) FlitziKompass::gehe(gps.course.deg(), gps.speed.kmph(), millis());
   if (!gps.location.isUpdated() || !FlitziSinne::ortBekannt(gps)) return false;
   intern::meter = GPS::distanceBetween(gps.location.lat(), gps.location.lng(), zielLat, zielLon);
   if (meterVorher == 0) meterVorher = intern::meter;
@@ -143,7 +143,7 @@ template <class D> void kiste(D& d, int x, int y) {
 
 template <class D, class GPS> void zeichne(D& d, GPS& gps) {
   using namespace intern;
-  auto zeile = [&](int y, const char* t) { d.drawUTF8(97 - d.getUTF8Width(t) / 2, y, t); };
+  auto zeile = [&](int y, const char* t) { d.drawUTF8(97 - d.getUTF8Width(t) / 2, y + FlitziOben::rueck(y < 20 ? 6 : 4), t); };   // unter der Statuszeile
   d.setFont(u8g2_font_6x12_tf);
   if (intern::phase == GEFUNDEN) {
     char z[24]; snprintf(z, sizeof z, "%lu:%02lu", dauer / 60, dauer % 60);

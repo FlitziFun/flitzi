@@ -1,6 +1,6 @@
 // FlitziAbzeichen – welche Abzeichen eine Fahrt verdient
 //
-// Dieselben Regeln stehen in web/seite/logbuch.html (Funktion fahrt), dort für jede einzelne Fahrt aus der
+// Dieselben Regeln stehen in web/seite/logbuch/zeigen.js (Funktion abzeichenVon), dort für jede einzelne Fahrt aus der
 // Datei. Flitzi merkt sich dagegen alle, die er je vergeben hat. Namen und Bilder: tools/abzeichen.py.
 #pragma once
 
@@ -33,12 +33,15 @@ struct Fahrt {
   double startLat = 0, startLon = 0;               // Pumptrack: Start der Runde. Ab 7: letzte Stelle, bis zu der meter zählt
   double meter = 0;
   long schritte = 0;
+  bool nachPause = false;                           // beim nächsten Ort neu ansetzen, siehe pause()
   bool weg = false;                                 // weit genug vom Start entfernt, die Runde läuft
 
   double abstand(double lat, double lon) {          // Meter bis startLat, startLon
     double x = (lon - startLon) * 111320 * cos(lat * PI / 180), y = (lat - startLat) * 110540;
     return sqrt(x * x + y * y);
   }
+  // In der Pause wandert der Ort weiter, im Rucksack oder weil das GPS zappelt. Das zählt nicht zum Weg
+  void pause() { nachPause = true; }
   void gib(int nr) { verdient |= 1ULL << nr; }
 
   void punkt(long sekunde, bool ort, double lat, double lon, float tempo, int neueBuckel, unsigned long sprungMs, int neueSchritte = 0) {
@@ -60,6 +63,7 @@ struct Fahrt {
     } else if (art != 3 && art != 7 && art != 8 && art < 12 && sprungMs >= 300) gib(FLIEGER);
     if (art >= 7) {                                 // Weg in Schritten ab 5 m: Im Stehen zappelt das GPS, das zählt nicht
       if (ort) {
+        if (nachPause) { nachPause = false; orte = 0; }
         double m = orte++ ? abstand(lat, lon) : 5;
         if (m >= 5) { if (orte > 1) meter += m; startLat = lat; startLon = lon; }
       }

@@ -7,16 +7,20 @@
 // Freunden ruft und im Werkzeug „Funk“ misst. Messwerte bekommt nur, wer den Code hat: Danach rufen die Flitzis, und er meldet
 // sich. Die Zahlen reicht er weiter, ohne sie zu verstehen, so kommen neue Experimente ohne neue Software dazu:
 //   EmpfangsFunk::Wert w;  while (EmpfangsFunk::wertDa(w)) …
-// Sonst verschickt er nur die Frage „Wo bist du?“ an einen bestimmten Flitzi:
+// Sonst verschickt er die Frage „Wo bist du?“ an einen bestimmten Flitzi:
+// und was die Lehrkraft am Laptop für alle drückt, siehe FlitziKlassenruf.h:
+//   EmpfangsFunk::anAlle(FlitziKlassenruf::STARTE, 2);  EmpfangsFunk::stumm(true);  EmpfangsFunk::rufeAlle(ms);   // das letzte in loop()
 //   EmpfangsFunk::frage(wer, true);  EmpfangsFunk::lauf(ms);   // in loop(), fragt nach, bis eine Antwort kommt
 #pragma once
+#include <esp_mac.h>
 #include <FlitziSuchruf.h>
 #include <FlitziForscherFunk.h>
 #include <FlitziMesspost.h>
+#include <FlitziKlassenruf.h>
 
 namespace EmpfangsFunk {
-enum Art : uint8_t { FREUND, NAME, KLASSE, MESS, WORT, ECHO };   // ab KLASSE steht das Team dabei, außer beim ECHO
-struct Ruf { uint16_t wer; Art art; uint8_t team, nr; int8_t dbm; char text[25]; };   // wer: die letzten vier Stellen der Gerätenummer
+enum Art : uint8_t { FREUND, NAME, KLASSE, MESS, WORT, LAGE, ECHO };   // ab KLASSE steht das Team dabei, außer beim ECHO
+struct Ruf { uint16_t wer; Art art; uint8_t team, nr; int8_t dbm; char text[25]; uint8_t werkzeug, schritt; };   // wer: die letzten vier Stellen der Gerätenummer
 struct Wert { uint16_t wer; int8_t dbm; FlitziMesspost::Messung m; };
 
 namespace intern {
@@ -29,6 +33,9 @@ static FlitziSuchruf::Frage frage;
 static int nochmal = 0;                                     // so oft fragt er noch nach
 static uint32_t naechste = 0;
 static const int OFT = 12, TAKT = 80;
+static FlitziKlassenruf::Ruf klassenruf = {};                // der letzte Wunsch für alle
+static int klasseNochmal = 0;
+static uint32_t klasseNaechster = 0;
 static const uint8_t ALLE[6] = {255, 255, 255, 255, 255, 255};
 
 inline bool istMesspost(const Ruf& r, const uint8_t* daten, int laenge) {
@@ -53,7 +60,12 @@ inline void empfangen(const esp_now_recv_info_t* info, const uint8_t* daten, int
   if (laenge >= 8 && !memcmp(daten, FREUNDE, 4)) r.art = FREUND;
   else if (laenge == 4 + sizeof r.text && !memcmp(daten, NAMEN, 4)) { r.art = NAME; memcpy(r.text, daten + 4, sizeof r.text - 1); }
   else if (laenge == sizeof(FlitziSuchruf::Anwesend) && !memcmp(daten, FlitziSuchruf::ANWESENDE, 4)) { r.art = KLASSE; r.team = daten[4]; if (r.team > 10) return; }
-  else if (laenge == sizeof(FlitziSuchruf::Echo) && !memcmp(daten, FlitziSuchruf::ECHOS, 4)) { r.art = ECHO; r.nr = daten[4]; if (r.nr > FlitziSuchruf::GEFUNDEN) return; }
+  else if (laenge == sizeof(FlitziKlassenruf::Lage) && !memcmp(daten, FlitziKlassenruf::LAGEN, 4)) {
+    FlitziKlassenruf::Lage l;
+    memcpy(&l, daten, sizeof l);
+    if (l.team > 10 || l.code != FlitziMesspost::codeVon(geraet)) return;   // hört auf einen anderen Empfänger
+    r.art = LAGE; r.team = l.team; r.werkzeug = l.werkzeug; r.schritt = l.schritt;
+  } else if (laenge == sizeof(FlitziSuchruf::Echo) && !memcmp(daten, FlitziSuchruf::ECHOS, 4)) { r.art = ECHO; r.nr = daten[4]; if (r.nr > FlitziSuchruf::GEFUNDEN) return; }
   else if (laenge == sizeof p && !memcmp(daten, FORSCHER, 4)) {
     memcpy(&p, daten, sizeof p);
     if (p.team > 10) return;
@@ -77,7 +89,9 @@ inline bool kenntSchon(const Ruf& r) {
 inline bool start() {
   intern::post = xQueueCreate(48, sizeof(Ruf));
   intern::messpost = xQueueCreate(32, sizeof(Wert));
-  WiFi.macAddress(intern::geraet);
+  esp_read_mac(intern::geraet, ESP_MAC_WIFI_STA);           // WiFi.macAddress() ist gleich nach dem Start noch leer, der Code war dann 0000
+  memcpy(intern::klassenruf.marke, FlitziKlassenruf::RUFE, 4);
+  intern::klassenruf.code = FlitziMesspost::codeVon(intern::geraet); intern::klassenruf.nr = esp_random();   // nach dem Umstecken nicht wieder dieselben Nummern
   esp_now_peer_info_t alle = {};                            // Kanal 0: der, auf dem er gerade ist
   memcpy(alle.peer_addr, intern::ALLE, 6); alle.ifidx = WIFI_IF_STA;
   return esp_now_init() == ESP_OK && esp_now_add_peer(&alle) == ESP_OK && esp_now_register_recv_cb(intern::empfangen) == ESP_OK;
@@ -91,6 +105,24 @@ inline void melden() {
   FlitziMesspost::Antwort a;
   memcpy(a.marke, FlitziMesspost::ANTWORTEN, 4); memcpy(a.geraet, intern::geraet, 6);
   esp_now_send(intern::ALLE, (const uint8_t*)&a, sizeof a);
+}
+
+inline void anAlle(FlitziKlassenruf::Tun tun, uint8_t werkzeug) {
+  intern::klassenruf.tun = tun; intern::klassenruf.werkzeug = werkzeug; intern::klassenruf.nr++;
+  intern::klasseNochmal = FlitziKlassenruf::OFT; intern::klasseNaechster = millis();
+}
+inline void stumm(bool ja) {
+  intern::klassenruf.stumm = ja;
+  intern::klasseNochmal = FlitziKlassenruf::OFT; intern::klasseNaechster = millis();
+}
+inline bool istStumm() { return intern::klassenruf.stumm; }
+// Sind die Töne aus, erinnert er immer wieder daran. Der letzte Wunsch geht dabei nicht noch einmal mit, sonst träfe er Nachzügler
+inline void rufeAlle(uint32_t ms) {
+  using namespace intern;
+  if ((!klasseNochmal && !klassenruf.stumm) || (int32_t)(ms - klasseNaechster) < 0) return;
+  if (klasseNochmal) klasseNochmal--; else klassenruf.tun = FlitziKlassenruf::NICHTS;
+  klasseNaechster = ms + (klasseNochmal ? FlitziKlassenruf::TAKT : FlitziKlassenruf::ERINNERE);
+  esp_now_send(ALLE, (const uint8_t*)&klassenruf, sizeof klassenruf);
 }
 inline bool wertDa(Wert& w) { return xQueueReceive(intern::messpost, &w, 0) == pdTRUE; }
 

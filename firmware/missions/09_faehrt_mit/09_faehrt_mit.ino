@@ -677,14 +677,17 @@ void spiel(bool zu) {
   static char noten[1200];
   if (womit == TANZ) {
     static bool spielt = false; static unsigned long seit = 0;
-    auto lied = [&] { int tempo = 100; FlitziMelodie::melodie(FlitziTanz::lied(), noten, sizeof noten, tempo); FlitziKlavier::spiele(noten, tempo); spielt = true; seit = millis(); };
+    auto lied = [&] { int tempo = 100; const FlitziTanz::Lied& neu = FlitziTanz::lied();
+      if (!neu.tempo) FlitziMelodie::melodie(neu.noten, noten, sizeof noten, tempo);
+      FlitziKlavier::band(neu.takt, neu.tempo ? 1 : 4); FlitziKlavier::spiele(neu.tempo ? neu.noten : noten, neu.tempo ? neu.tempo : tempo); spielt = true; seit = millis(); };
     switch (FlitziTanz::weiter(millis())) {
       case FlitziTanz::MUSIK: lied(); break;
       case FlitziTanz::STILLE: spielt = false; FlitziKlavier::stopp(); break;
       case FlitziTanz::GESCHAFFT: spielTon(FlitziStimme::JA, FlitziGesicht::LACHEN, ""); break;
-      case FlitziTanz::ERWISCHT: spielTon(FlitziStimme::KICHERN, FlitziGesicht::LACHEN, "Gewackelt! Bis dahin waren es " + String(FlitziTanz::geschafft()) + (FlitziTanz::geschafft() == 1 ? " Stopp." : " Stopps.")); break;
+      case FlitziTanz::ERWISCHT: spielTon(FlitziStimme::KICHERN, FlitziGesicht::LACHEN, "Gewackelt! Ihr habt " + String(FlitziTanz::punkte()) + (FlitziTanz::punkte() == 1 ? " Punkt." : " Punkte.")); break;
       default: if (spielt && FlitziTanz::stand() == FlitziTanz::TANZEN && !FlitziKlavier::spielt() && millis() - seit > 1000) { FlitziTanz::naechstes(); lied(); }   // Lied zu Ende
     }
+    if (FlitziTanz::stand() == FlitziTanz::TANZEN) FlitziKlavier::schwung(FlitziTanz::schwung(millis()));   // wer stehen bleibt, lässt die Musik einschlafen
   } else if (womit == DUELL) {
     switch (FlitziDuell::weiter(millis(), digitalRead(D8) == LOW, digitalRead(D3) == LOW)) {
       case FlitziDuell::PIEP: FlitziStimme::sage(FlitziStimme::PIEP); break;
@@ -754,7 +757,7 @@ void spielKnopf(bool gedrueckt) {
   else FlitziKugel::druecke(millis());
 }
 void spielBild() {
-  if (womit == TANZ) FlitziTanz::zeichne(oled, millis(), FlitziKlavier::anschlaege());
+  if (womit == TANZ) FlitziTanz::zeichne(oled, millis(), FlitziKlavier::viertel(), FlitziKlavier::viertelWeit());
   else if (womit == DUELL) FlitziDuell::zeichne(oled, millis());
   else if (womit == SAGT) FlitziSagt::zeichne(oled, millis(), speicher.getUChar("sagt", 0));
   else if (womit == ECKEN) FlitziEcken::zeichne(oled, millis());

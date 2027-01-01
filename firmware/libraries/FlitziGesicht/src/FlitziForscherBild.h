@@ -4,6 +4,8 @@
 #pragma once
 #include "FlitziForschen.h"
 #include "FlitziSpiel.h"
+#include "FlitziKompassBild.h"
+#include "FlitziSchallBild.h"
 
 namespace FlitziForschen {
 namespace intern {
@@ -84,6 +86,8 @@ template <class D> void bildchen(D& d, int nr, uint32_t ms) {
     for (int r = 7; r < 10; r++) d.drawCircle(24, 28, r, U8G2_DRAW_UPPER_LEFT | U8G2_DRAW_UPPER_RIGHT);
     d.setDrawColor(0); d.drawDisc(24, 36, 2); d.drawBox(24, 37, 1, 6); d.setDrawColor(1);
   }
+  else if (nr == KOMPASS) FlitziKompassBild::zeichen(d, 24, 34);
+  else if (nr == SCHALL) FlitziSchallBild::zeichen(d, 24, 32);
   else FlitziGesicht::kopf(d, ms, 24, 35, 0.6f, 0);
 }
 // Unten steht abwechselnd, was die Knöpfe tun und wie man wieder ins Hauptmenü kommt. In der Klasse geht das nur am Handy.
@@ -182,7 +186,7 @@ template <class D> void zeichneMagnet(D& d, uint32_t ms, bool mitFlitzi, int m) 
 }
 template <class D> void zeichneFunk(D& d, uint32_t ms, bool mitFlitzi, int m) {
   uint32_t zeit = stand == FEST ? seit : ms;                 // angehalten: was bis dahin ankam
-  if (!funk.da(zeit)) { hinweis(d, m, "Ich höre", "niemanden"); return; }
+  if (!funk.da(zeit)) { hinweis(d, m, "Wo ist der", "2. Flitzi?"); return; }
   char t[16];
   snprintf(t, sizeof t, "%d dBm", funk.dbm());
   zeichneBalken(d, mitFlitzi, m, funk.balken(zeit), t);
@@ -215,6 +219,8 @@ inline const char* startText() {
   static char t[20];
   if (dran == TON) return stand == MISST ? "höher" : "start";
   if (dran == MAGNET) return "auf null";
+  if (dran == SCHALL) return FlitziSchallBild::startText(schall);
+  if (dran == KOMPASS) return ortSeite ? "Kompass" : "Ort";
   if (dran == CODE) { snprintf(t, sizeof t, "Schlüssel %d", schluessel); return t; }
   if (stand == BEREIT) return dran == WINKEL ? "null" : "start";
   if (stand == FEST) return "neu";
@@ -223,9 +229,28 @@ inline const char* startText() {
 inline int mund(uint32_t ms) {                               // 1: offen, 2: staunt
   if (dran == STOPPUHR && stand == MISST) return uhr.zahl() > 0 && ms - uhr.letzte() < 400;
   if (dran == WINKEL) return stand == FEST ? 2 : 0;
+  if (dran == SCHALL) return FlitziSchallBild::mund(schall);
   if (dran == TON) return dauerton() && !stumm;
   if (dran == MAGNET) return magnet.da(ms) && magnet.balken() > 7 ? 2 : 0;
   return 0;
+}
+// „Schall“ hat zwei Messungen. Ausgesucht wird wie bei den Werkzeugen
+template <class D> void zeichneSchall(D& d, uint32_t ms, bool nurEinKnopf, bool mitFlitzi) {
+  using S = FlitziSchall::Werkzeug;
+  if (schall.seite == S::AUSSUCHEN) {
+    balken(d, NAME[SCHALL]);
+    if (schall.art == S::ZURUECK) FlitziGesicht::kopf(d, ms, 24, 35, 0.6f, 0); else FlitziSchallBild::zeichen(d, 24, 32, schall.art);
+    FlitziSchallBild::auswahl(d, schall);
+    d.setFont(u8g2_font_5x7_tf);
+    if (nurEinKnopf) mitte(d, 64, 62, "Knopf: weiter"); else knoepfe(d, "weiter", "los");
+    return;
+  }
+  FlitziSchallBild::zeichne(d, ms, schall, mitFlitzi ? 88 : 64);
+  if (mitFlitzi) FlitziGesicht::kopf(d, ms, 23, 37, 0.62f, mund(ms), 2);
+  balken(d, FlitziSchallBild::NAME[schall.art]);
+  d.setFont(u8g2_font_5x7_tf);
+  if (nurEinKnopf) unten(d, ms, true, schall.seite == S::STRECKE ? "weiter weg" : startText());
+  else knoepfe(d, FlitziSchallBild::stoppText(schall), startText());
 }
 }  // namespace intern
 
@@ -233,6 +258,7 @@ template <class D> void zeichne(D& d, uint32_t ms, bool nurEinKnopf) {
   using namespace intern;
   if (stand == WAHL) { zeichneWahl(d, ms, nurEinKnopf); return; }
   bool mitFlitzi = !(ohne >> dran & 1);
+  if (dran == SCHALL) { zeichneSchall(d, ms, nurEinKnopf, mitFlitzi); return; }
   int links = mitFlitzi ? 48 : 0, m = mitFlitzi || dran == WINKEL ? 88 : 64;
   if (dran == KURVE) zeichneKurve(d, links, m);
   if (dran == STOPPUHR) zeichneUhr(d, ms, m);
@@ -240,6 +266,7 @@ template <class D> void zeichne(D& d, uint32_t ms, bool nurEinKnopf) {
   if (dran == TON) zeichneTon(d, ms, m);
   if (dran == MAGNET) zeichneMagnet(d, ms, mitFlitzi, m);
   if (dran == FUNK) zeichneFunk(d, ms, mitFlitzi, m);
+  if (dran == KOMPASS) FlitziKompassBild::zeichne(d, ms, kompass, mitFlitzi, ortSeite);
   if (mitFlitzi) FlitziGesicht::kopf(d, ms, 23, 37, 0.62f, mund(ms), 2);   // er schaut zur Messung
   if (dran == CODE) zeichneCode(d, ms, mitFlitzi, m);
   balken(d, NAME[dran]);

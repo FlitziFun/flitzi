@@ -138,18 +138,18 @@ template <class D> void vorne(D& d, uint32_t lokal, const Wetter& w) {
   static const char* MONAT[] = {"Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"};
   Datum t = zerlege(lokal);
   bool da = w.himmel > KEINS && w.himmel < ANZAHL;
-  int mx = 96 + t.minute % 2, oy = t.minute / 2 % 2 + (da ? 0 : 12);
+  int mx = 96 + t.minute % 2, oy = t.minute / 2 % 2 + (da ? 0 : 9);
   char zeile[24];
   auto mitte = [&](int x, int y, const char* s) { d.drawUTF8(x - d.getUTF8Width(s) / 2, y, s); };
   d.setDrawColor(0); d.drawBox(66, 0, 62, 64); d.setDrawColor(1);
-  d.setFont(u8g2_font_logisoso20_tn);
-  snprintf(zeile, sizeof zeile, "%d:%02d", t.stunde, t.minute); mitte(mx, 21 + oy, zeile);
+  d.setFont(u8g2_font_logisoso18_tn);
+  snprintf(zeile, sizeof zeile, "%d:%02d", t.stunde, t.minute); mitte(mx, 28 + oy, zeile);
   d.setFont(u8g2_font_6x10_tf);
-  snprintf(zeile, sizeof zeile, "%s %d. %s", TAG[t.wochentag], t.tag, MONAT[t.monat - 1]); mitte(mx, 35 + oy, zeile);
+  snprintf(zeile, sizeof zeile, "%s %d. %s", TAG[t.wochentag], t.tag, MONAT[t.monat - 1]); mitte(mx, 40 + oy, zeile);
   if (!da) return;
-  intern::bild(d, 71 + t.minute % 2, 43 + oy, w.himmel);
+  intern::bild(d, 71 + t.minute % 2, 44 + oy, w.himmel);
   d.setFont(u8g2_font_helvB12_tf);
-  snprintf(zeile, sizeof zeile, "%d°", w.grad); mitte(mx + 14, 59 + oy, zeile);
+  snprintf(zeile, sizeof zeile, "%d°", w.grad); mitte(mx + 14, 60 + oy, zeile);
 }
 
 }  // namespace FlitziStartbild
