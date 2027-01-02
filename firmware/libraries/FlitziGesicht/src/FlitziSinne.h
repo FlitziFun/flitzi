@@ -6,6 +6,7 @@
 //   FlitziSinne::schweigt()                    // true: Der Sensor meldet sich nicht mehr, FlitziSinne startet ihn von selbst neu
 //   FlitziSinne::magnet(bno, true);            // misst auch Magnetkraft, für die Forscher-Werkzeuge
 //   FlitziSinne::norden(bno, true);            // sucht mit dem Magnetsensor Norden, für das Werkzeug „Kompass“
+//   FlitziSinne::merkeMagnet();                // speichert im Sensor, wie er dafür eingestellt ist
 //   FlitziSinne::hoere(gps);                   // nach gps.encode(…), einmal pro loop()
 //   FlitziSinne::tempo   // km/h, 0 ohne aktuellen Empfang oder wenn nur das GPS zappelt: für Nadel und Gesicht
 //   FlitziSinne::sicher  // km/h, auf das man sich verlassen kann: für Top und Rekord
@@ -28,6 +29,28 @@ static bool stumm = false;
 static int neustarts = 0;                             // so oft fing der Sensor von vorne an. Danach zählt auch die Drehung neu
 static long schrittStand = -1;                        // Zählerstand im Sensor, -1: noch keiner
 
+// Kommt Flitzi gerade nicht zum Lesen, packt der Sensor mehrere Messwerte in ein Paket, und die Bibliothek behält davon nur den letzten.
+// Die Lage ging so manchmal sekundenlang unter, und der Kompass verschwand vom Display. Darum hat sie hier eigene Fächer.
+static const int FAECHER = 4;
+static sh2_SensorValue_t fach[FAECHER];               // Lage ohne Magnet, Lage mit Magnet, Magnetkraft, alles andere
+static bool voll[FAECHER] = {false, false, false, false};
+
+inline void sortiere(void*, sh2_SensorEvent_t* meldung) {
+  sh2_SensorValue_t wert;
+  if (sh2_decodeSensorEvent(&wert, meldung) != SH2_OK) return;
+  const int f = wert.sensorId == SH2_GAME_ROTATION_VECTOR ? 0 : wert.sensorId == SH2_ROTATION_VECTOR ? 1 : wert.sensorId == SH2_MAGNETIC_FIELD_UNCALIBRATED ? 2 : 3;
+  fach[f] = wert; voll[f] = true;
+}
+inline bool leere(sh2_SensorValue_t& wert) {
+  for (int f = 0; f < FAECHER; f++) if (voll[f]) { wert = fach[f]; voll[f] = false; return true; }
+  return false;
+}
+inline bool hole(sh2_SensorValue_t& wert) {
+  if (leere(wert)) return true;
+  sh2_service();                                      // liest ein Paket und ruft für jeden Messwert darin sortiere()
+  return leere(wert);
+}
+
 inline void einschalten(Adafruit_BNO08x& bno) {
   bno.enableReport(SH2_ACCELEROMETER, 10000);         // mit Schwerkraft: Sprung, Buckel, Neigung
   bno.enableReport(SH2_LINEAR_ACCELERATION, 10000);   // ohne Schwerkraft: Kurve, Bremsen, Rütteln
@@ -39,22 +62,24 @@ inline void einschalten(Adafruit_BNO08x& bno) {
   if (mitNorden) bno.enableReport(SH2_ROTATION_VECTOR, 20000);
 }
 
+inline bool frisch() { return sensorDa && millis() - gemessen[0] < 400; }   // eben kam noch ein Wert
+// Ist er am Kabel überhaupt zu hören? Sonst wartet die Bibliothek beim Einschalten und Umbestellen für immer.
+inline bool antwortet() { Wire.beginTransmission(0x4A); return Wire.endTransmission() == 0; }
+inline bool bereit() { return frisch() && antwortet(); }             // sonst später noch einmal versuchen
+
 // Magnetkraft nur, solange sie jemand braucht. Unbereinigt: Sonst lernt der Sensor den Magneten nach einer Weile und zeigt ihn nicht mehr.
 inline void magnet(Adafruit_BNO08x& bno, bool an) {
-  if (an == mitMagnet || !sensorDa) return;
+  if (an == mitMagnet || !bereit()) return;
   mitMagnet = an;
   bno.enableReport(SH2_MAGNETIC_FIELD_UNCALIBRATED, an ? 20000 : 0);   // 0 schaltet ihn ab
 }
 
 // Lage im Raum mit Magnet, null ist magnetisch Norden. Der Sensor misst sich dabei selbst ein, wenn man ihn dreht
 inline void norden(Adafruit_BNO08x& bno, bool an) {
-  if (an == mitNorden || !sensorDa) return;
+  if (an == mitNorden || !bereit()) return;
   mitNorden = an;
   bno.enableReport(SH2_ROTATION_VECTOR, an ? 20000 : 0);
 }
-
-// Ist er am Kabel überhaupt zu hören? Sonst wartet die Bibliothek beim Einschalten für immer.
-inline bool antwortet() { Wire.beginTransmission(0x4A); return Wire.endTransmission() == 0; }
 
 // Ohne Sensor darf man die Bibliothek nichts weiter fragen, sonst stürzt sie ab.
 inline bool start(Adafruit_BNO08x& bno, bool drehung = false) {
@@ -65,12 +90,24 @@ inline bool start(Adafruit_BNO08x& bno, bool drehung = false) {
     sensorDa = bno.begin_I2C();
     if (!sensorDa && antwortet()) sh2_close();        // halb offen: erst schließen, sonst klappt der nächste Versuch nie
   }
-  if (sensorDa) einschalten(bno);
+  if (sensorDa) { sh2_setSensorCallback(sortiere, nullptr); einschalten(bno); }
   return sensorDa;
 }
 
 inline bool schweigt() { return stumm; }
-inline bool frisch() { return sensorDa && millis() - gemessen[0] < 400; }   // eben kam noch ein Wert
+
+// Was der Magnetsensor beim Einstellen gelernt hat, vergisst der Chip ohne Strom. So behält er es.
+// Nicht mit sh2_saveDcdNow(): Das wartet ohne Ende auf die Antwort. Geht sie verloren, steht Flitzi still, bis man ihn ausschaltet.
+// Darum geht derselbe Befehl hier von Hand auf die Reise, und die Antwort übergeht die Bibliothek.
+inline void merkeMagnet() {
+  static uint8_t nummer = 0;
+  if (!frisch()) return;
+  const uint8_t SICHERN[16] = {sizeof SICHERN, 0, 2, nummer, 0xF2, nummer, 6};   // Länge, Kanal für Befehle, Zähler, dann „Befehl 6: Einstellung sichern“
+  nummer++;
+  Wire.beginTransmission(0x4A);
+  Wire.write(SICHERN, sizeof SICHERN);
+  Wire.endTransmission();
+}
 
 // Schweigt einer der drei Messwerte, wird er noch einmal bestellt. Hilft das nicht, startet der Sensor neu.
 // Danach meldet er sich mit wasReset(), und fuehlt() schaltet alles wieder ein.
@@ -106,7 +143,7 @@ inline void richte(sh2_SensorValue_t& wert) {
 inline bool fuehlt(Adafruit_BNO08x& bno, sh2_SensorValue_t& wert) {
   if (!sensorDa) return false;
   if (bno.wasReset()) { neustarts++; einschalten(bno); }               // nach einem Neustart schweigt der Sensor sonst
-  if (!bno.getSensorEvent(&wert)) { wache(bno); return false; }
+  if (!hole(wert)) { wache(bno); return false; }
   richte(wert);
   if (wert.sensorId == SH2_ACCELEROMETER) gemessen[0] = millis();
   else if (wert.sensorId == SH2_LINEAR_ACCELERATION) gemessen[1] = millis();

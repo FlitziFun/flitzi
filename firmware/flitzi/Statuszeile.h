@@ -2,6 +2,14 @@
 // Wird von flitzi.ino eingebunden und kennt, was dort darüber steht.
 #pragma once
 
+// Beim Einschalten steht kurz da, welche Software läuft.
+void startname() {
+  oled.clearBuffer();
+  FlitziStartname::zeichne(oled, millis(), "Flitzi Box OS");
+  oled.sendBuffer();
+  delay(1500);
+}
+
 // Schläft er bei einem Spiel, liegt sein Gesicht neben dem Namen des Spiels.
 void schlafbild() {
   auto zeile = [](int y, const char* t) { oled.drawStr(97 - oled.getStrWidth(t) / 2, y, t); };

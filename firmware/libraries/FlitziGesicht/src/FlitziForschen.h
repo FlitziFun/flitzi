@@ -1,13 +1,14 @@
-// FlitziForschen: die Forscher-Werkzeuge. Kurve, Stoppuhr, Winkel, Ton, Magnet, Funk, Geheimcode, Kompass und Schall.
+// FlitziForschen: die Forscher-Werkzeuge. Kurve, Schaukeluhr, Winkel, Ton, Magnet, Funk, Geheimcode, Kompass, Schall und Stoppuhr.
 //
 //   FlitziForschen::an();  FlitziForschen::aus();          // gewählt oder verlassen
 //   FlitziForschen::klasse(4);                             // Klassen-Modus für Team 4, 0: zu Hause
 //   FlitziForschen::fuehle(ax, ay, az, ms);                // jeder Wert mit Schwerkraft
 //   FlitziForschen::drehe(x, y, z, ms);                    // jede Drehung (rad/s)
 //   FlitziForschen::magnetfeld(x, y, z, ms);               // solange braucht() MAGNET ist
-//   FlitziForschen::hoere(id, dbm, ms);                    // solange braucht() FUNK ist
+//   FlitziForschen::hoere(id, nummer, art, name, dbm, ms);  // solange braucht() FUNK ist
 //   FlitziForschen::nachricht("IOLWCL", team);             // solange braucht() CODE ist
 //   FlitziForschen::norden(kompass);                       // Richtung und Ort, solange braucht() KOMPASS ist
+//   FlitziForschen::stoppGedrueckt(ms);                    // beim Drücken, stoppknopf() kommt erst beim Loslassen
 //   FlitziForschen::startknopf(ms);  FlitziForschen::stoppknopf(ms);  FlitziForschen::zurueck(ms);
 //   FlitziForschen::starteNeu(WINKEL, ms);  FlitziForschen::halteAn(ms);   // vom Laptop aus für die ganze Klasse
 //   int32_t w[10]; int n = FlitziForschen::werte(w, ms);   // die Messwerte für den Empfangs-Flitzi, 0: gerade gibt es keine
@@ -16,17 +17,19 @@
 //
 // Zuerst sucht man ein Werkzeug aus: ■ blättert, ▶ legt los, ▶ 3 Sekunden halten führt ins Hauptmenü. Beim Messen hält ▶ an oder fängt neu an, ■ geht zurück.
 // Beim Ton machen die Knöpfe höher und tiefer, zurück geht es, wenn man ▶ 3 Sekunden hält.
+// Bei der Stoppuhr heißt es wie auf den Knöpfen: ▶ startet und merkt sich Runden, ■ stoppt, stellt auf null und geht dann zurück.
 // Mit nur einem Knopf blättert er, nach 5 Sekunden geht es los, und 3 Sekunden halten geht zurück.
 // Nichts davon kommt ins Logbuch. Die Rechnung steht in FlitziMessen.h, das Bild in FlitziForscherBild.h.
 #pragma once
 #include "FlitziMessen.h"
 #include "FlitziSchall.h"
+#include "FlitziStoppuhr.h"
 
 namespace FlitziForschen {
-enum Werkzeug { KURVE, STOPPUHR, WINKEL, TON, MAGNET, FUNK, CODE, KOMPASS, SCHALL, WERKZEUGE };   // die Nummern stehen im Speicher und in WebStartseite.h
-enum Schritt { WAHL, BEREIT, MISST, FEST };                  // BEREIT: Stoppuhr, Winkel und Ton warten auf ▶
-enum Ereignis { NICHTS, SCHWINGT, GEZAEHLT, FERTIG, AUFHOEREN, NAEHER, POST, GEBLAETTERT };   // NAEHER: der Magnet lässt ihn piepsen
-static const char* const NAME[] = {"Kurve", "Stoppuhr", "Winkel", "Ton", "Magnet", "Funk", "Geheimcode", "Kompass", "Schall", "Zurück"};
+enum Werkzeug { KURVE, SCHAUKELUHR, WINKEL, TON, MAGNET, FUNK, CODE, KOMPASS, SCHALL, STOPPUHR, WERKZEUGE };   // die Nummern stehen im Speicher und in WebStartseite.h
+enum Schritt { WAHL, BEREIT, MISST, FEST };                  // BEREIT: Schaukeluhr, Winkel, Ton und Stoppuhr warten auf ▶
+enum Ereignis { NICHTS, SCHWINGT, GEZAEHLT, FERTIG, AUFHOEREN, NAEHER, POST, GEBLAETTERT, RUNDE };   // NAEHER: der Magnet lässt ihn piepsen
+static const char* const NAME[] = {"Kurve", "Schaukeluhr", "Winkel", "Ton", "Magnet", "Funk", "Geheimcode", "Kompass", "Schall", "Stoppuhr", "Zurück"};
 static const uint32_t VON_SELBST = 5000;                     // mit nur einem Knopf: So lange nichts gedrückt, dann geht es los
 static const uint32_t WACH = 30 * 60000UL;                   // so lange misst er, ohne einzuschlafen
 static const uint32_t TON_LANG = 5 * 60000UL;                // dann ist von selbst Ruhe, falls ihn jemand vergisst
@@ -47,7 +50,11 @@ static FlitziMessen::Magnet magnet;
 static FlitziMessen::Funk funk;
 static FlitziMessen::Kompass kompass;
 static FlitziSchall::Werkzeug schall;
-static bool ortSeite = false;                                // Kompass: ▶ wechselt zwischen Richtung und Ort
+static FlitziStoppuhr stoppuhr;
+static Ereignis uhrKlingt = NICHTS;                          // Stoppuhr: was der letzte Druck getan hat
+static bool schonGestoppt = false;                           // das Loslassen von ■ zählt dann nicht mehr
+static bool einKnopf = false;
+static FlitziMessen::Kompass::Seite kompassSeite = FlitziMessen::Kompass::RICHTUNG;   // ▶ blättert weiter
 static int hertz = 440, schluessel = 0;
 static bool stumm = false;                                   // am Handy ist der Ton aus
 struct Nachricht { char text[FlitziMessen::Geheimcode::LANG + 1]; int team; };
@@ -64,19 +71,28 @@ inline void oeffne(uint32_t ms) {
   if (dran == KURVE) kurve.neu();
   if (dran == MAGNET) magnet.neu();
   if (dran == FUNK) funk.neu();
-  if (dran == KOMPASS) { kompass = {}; ortSeite = false; }
+  if (dran == KOMPASS) { kompass = {}; kompassSeite = FlitziMessen::Kompass::RICHTUNG; }
   if (dran == SCHALL) schall.oeffne(ms);
-  geheZu(dran == STOPPUHR || dran == WINKEL || dran == TON ? BEREIT : MISST, ms);
+  if (dran == STOPPUHR) stoppuhr = {};
+  geheZu(dran == SCHAUKELUHR || dran == WINKEL || dran == TON || dran == STOPPUHR ? BEREIT : MISST, ms);
 }
 inline void beginne(uint32_t ms) {
   if (dran == KURVE) kurve.neu();
-  if (dran == STOPPUHR) uhr.start(ms);
+  if (dran == SCHAUKELUHR) uhr.start(ms);
   if (dran == WINKEL) winkel.null();
   geheZu(MISST, ms);
 }
 inline void halte(uint32_t ms) {
-  if (dran == STOPPUHR) uhr.halt(ms);
+  if (dran == SCHAUKELUHR) uhr.halt(ms);
   geheZu(FEST, ms);
+}
+// ▶ bei der Stoppuhr. Mit nur einem Knopf startet, stoppt und nullt er nacheinander
+inline void uhrStoppt(uint32_t ms) { stoppuhr.stopp(ms); geheZu(FEST, ms); uhrKlingt = SCHWINGT; }
+inline void uhrKnopf(uint32_t ms) {
+  if (stand == MISST && einKnopf) uhrStoppt(ms);
+  else if (stand == MISST) { stoppuhr.runde(ms); seit = ms; uhrKlingt = RUNDE; }
+  else if (stand == FEST && einKnopf) oeffne(ms);
+  else { stoppuhr.start(ms); geheZu(MISST, ms); uhrKlingt = SCHWINGT; }
 }
 inline int rundum(int wert, int tief, int hoch) { return wert > hoch ? tief : wert < tief ? hoch : wert; }
 }  // namespace intern
@@ -93,7 +109,7 @@ inline uint16_t ohneFlitzi() { return intern::ohne; }
 inline void ohneFlitzi(uint16_t bits) { intern::ohne = bits; }
 inline void nimm(int nr, uint32_t ms) { intern::dran = nr; intern::oeffne(ms); }   // am Handy angetippt
 
-// Dieses Werkzeug braucht gerade Magnetsensor, Funk, Nachrichten oder GPS. SCHALL und WERKZEUGE: keins davon
+// Dieses Werkzeug braucht gerade Magnetsensor, Funk, Nachrichten oder GPS. SCHALL, STOPPUHR und WERKZEUGE: keins davon
 inline int braucht() { return intern::stand != WAHL && intern::dran >= MAGNET ? intern::dran : (int)WERKZEUGE; }
 inline int dauerton() { return intern::dran == TON && intern::stand == MISST ? intern::hertz : 0; }   // Hertz, 0: still
 inline void stumm(bool ja) { intern::stumm = ja; }
@@ -114,10 +130,18 @@ inline void blaettern(uint32_t ms) {
   intern::seit = ms; intern::geblaettert = true;
   if (intern::stand == WAHL) intern::dran = (intern::dran + 1) % intern::plaetze(); else intern::schall.weiter(ms);
 }
+// Die Stoppuhr hält schon beim Drücken an, sonst zählt sie mit, wie lange der Finger liegen bleibt
+inline void stoppGedrueckt(uint32_t ms) {
+  using namespace intern;
+  schonGestoppt = dran == STOPPUHR && stand == MISST;
+  if (schonGestoppt) uhrStoppt(ms);
+}
 inline void stoppknopf(uint32_t ms) {
+  if (intern::schonGestoppt) { intern::schonGestoppt = false; return; }
   if (suchtAus()) blaettern(ms);
   else if (intern::dran == SCHALL) { intern::schall.stopp(ms); intern::seit = ms; }
   else if (dauerton()) dreh(-1, ms);
+  else if (intern::dran == STOPPUHR && intern::stand == FEST) intern::oeffne(ms);   // auf null
   else zurueck(ms);
 }
 inline void startknopf(uint32_t ms) {
@@ -125,8 +149,16 @@ inline void startknopf(uint32_t ms) {
   if (stand == WAHL) { oeffne(ms); return; }
   if (dauerton() || dran == CODE) { dreh(1, ms); return; }
   if (dran == MAGNET) { magnet.null(); seit = ms; return; }
-  if (dran == KOMPASS) { ortSeite = !ortSeite; seit = ms; return; }
-  if (dran == SCHALL) { if (schall.start(ms)) seit = ms; else zurueck(ms); return; }
+  if (dran == KOMPASS) { kompassSeite = FlitziMessen::Kompass::danach(kompassSeite); seit = ms; return; }
+  if (dran == FUNK) { funk.weiter(ms); seit = ms; return; }
+  if (dran == SCHALL) {
+    const bool zaehlte = schall.seite == FlitziSchall::Werkzeug::ZAEHLT;
+    if (!schall.start(ms)) { zurueck(ms); return; }
+    seit = ms;
+    ergebnis = zaehlte && schall.gestopptGilt(ms) && schall.art == FlitziSchall::Werkzeug::SCHALLTEMPO;   // jeder Schlag ist ein Ergebnis
+    return;
+  }
+  if (dran == STOPPUHR) { uhrKnopf(ms); return; }
   if (stand == MISST) { halte(ms); return; }
   if (stand == FEST && dran == WINKEL) { geheZu(BEREIT, ms); return; }   // vor jeder Messung liegt das Brett wieder flach
   beginne(ms);
@@ -135,16 +167,16 @@ inline void startknopf(uint32_t ms) {
 inline void starteNeu(int nr, uint32_t ms) {
   using namespace intern;
   if (dran != nr || stand == WAHL) { nimm(nr, ms); if (stand == MISST) return; }   // Kurve, Magnet und Funk laufen gleich nach dem Öffnen
-  if (dran >= CODE) return;
+  if (dran >= FUNK) return;
   if (dran == MAGNET) { startknopf(ms); return; }
   if (dran == WINKEL && (stand != BEREIT || ms - seit < EINPENDELN)) { geheZu(BEREIT, ms); gleichLos = true; return; }
   beginne(ms);
 }
-// Magnet, Geheimcode, Kompass und Schall haben kein Ergebnis zum Festhalten
+// Magnet, Funk, Geheimcode, Kompass und Schall haben kein Ergebnis zum Festhalten, und die Stoppuhr drückt jeder selbst
 inline void halteAn(uint32_t ms) {
   using namespace intern;
   if (gleichLos) gleichLos = false;
-  if (stand != MISST || dran == MAGNET || dran >= CODE) return;
+  if (stand != MISST || dran == MAGNET || dran >= FUNK) return;
   if (dran == TON) geheZu(BEREIT, ms); else halte(ms);
 }
 
@@ -155,11 +187,13 @@ inline void fuehle(float ax, float ay, float az, uint32_t ms) {
 }
 inline void drehe(float x, float y, float z, uint32_t ms) {
   using namespace intern;
-  if (dran == STOPPUHR && stand == MISST) uhr.drehe(x, y, z, ms);
+  if (dran == SCHAUKELUHR && stand == MISST) uhr.drehe(x, y, z, ms);
 }
 
 inline void magnetfeld(float x, float y, float z, uint32_t ms) { if (braucht() == MAGNET) intern::magnet.fuehle(x, y, z, ms); }
-inline void hoere(uint32_t id, int dbm, uint32_t ms) { if (braucht() == FUNK && intern::stand == MISST) intern::funk.hoere(id, dbm, ms); }
+inline void hoere(uint32_t id, uint16_t nummer, FlitziMessen::Funk::Wer art, const char* name, int dbm, uint32_t ms) {
+  if (braucht() == FUNK) intern::funk.hoere(id, nummer, art, name, dbm, ms);
+}
 inline void norden(const FlitziMessen::Kompass& k) { intern::kompass = k; }
 inline void nachricht(const char* text, int team) {
   FlitziMessen::Geheimcode::sauber(text, intern::neue.text);
@@ -198,11 +232,14 @@ inline int werte(int32_t* w, uint32_t ms) {
   if (stand != MISST && stand != FEST) return 0;
   switch (dran) {
     case KURVE: return kurvenwerte(w);
-    case STOPPUHR: w[0] = uhr.zahl() < 0 ? 0 : uhr.zahl(); w[1] = uhr.zahl() < 0 ? 0 : uhr.dauer(ms); w[2] = lroundf(uhr.einmal()); return 3;
+    case SCHAUKELUHR: w[0] = uhr.zahl() < 0 ? 0 : uhr.zahl(); w[1] = uhr.zahl() < 0 ? 0 : uhr.dauer(ms); w[2] = lroundf(uhr.einmal()); return 3;
     case WINKEL: w[0] = winkel.grad(); return 1;
     case MAGNET: w[0] = magnet.wert(); w[1] = magnet.zuStark(); return magnet.da(ms) ? 2 : 0;
-    case FUNK: w[0] = funk.da(ms) ? funk.dbm() : 0; w[1] = funk.da(ms); return 2;
-    default: return 0;                                       // Ton und Geheimcode messen nichts, und wo er ist, verrät der Kompass niemandem. Den Schall kennt der Empfänger noch nicht
+    case FUNK: w[0] = funk.da(ms) ? funk.dbm() : 0; w[1] = funk.da(ms); w[2] = funk.wen() ? funk.wen()->nummer : 0; return 3;
+    case SCHALL:                                             // nur das Experiment, wie weit ein Gewitter weg ist, bleibt auf dem Display
+      if (schall.art != FlitziSchall::Werkzeug::SCHALLTEMPO || !schall.tempo.anzahl()) return 0;
+      w[0] = schall.tempo.meter; w[1] = schall.gestoppt(ms); return 2;
+    default: return 0;                                       // Ton und Geheimcode messen nichts, und wo er ist, verrät der Kompass niemandem
   }
 }
 
@@ -233,6 +270,7 @@ inline Ereignis schallWeiter(uint32_t ms, bool nurEinKnopf) {
 inline Ereignis weiter(uint32_t ms, bool nurEinKnopf) {
   using namespace intern;
   static int gezaehlt = -1;
+  einKnopf = nurEinKnopf;
   if (nurEinKnopf && stand == WAHL && !schluss && ms - seit >= VON_SELBST) oeffne(ms);
   if (schluss) { schluss = false; dran = KURVE; return AUFHOEREN; }
   if (geblaettert) { geblaettert = false; return GEBLAETTERT; }
@@ -241,7 +279,8 @@ inline Ereignis weiter(uint32_t ms, bool nurEinKnopf) {
   if (braucht() == MAGNET) return magnetPiept(ms);
   if (braucht() == CODE) return postIstDa(ms);
   if (stand != WAHL && dran == SCHALL) return schallWeiter(ms, nurEinKnopf);
-  if (dran != STOPPUHR || stand != MISST) { gezaehlt = -1; return NICHTS; }
+  if (uhrKlingt != NICHTS) { const Ereignis e = uhrKlingt; uhrKlingt = NICHTS; return e; }
+  if (dran != SCHAUKELUHR || stand != MISST) { gezaehlt = -1; return NICHTS; }
   int n = uhr.zahl();
   if (n == gezaehlt) return NICHTS;
   bool los = gezaehlt < 0 && n == 0;

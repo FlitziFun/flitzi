@@ -23,11 +23,16 @@ const int FORSCHEN = 28;                           // misst für Experimente (Fl
 const int KRUEMEL = 29, PISTE = 30, HOPP = 31;     // wieder Spiele
 const char* const AKTIVITAET[] = { "Schlitten", "Downhill", "Pumptrack", "Seifenkiste", "Schatzsuche", "Einrad", "Skifahren", "Wandern", "Laufen", "Inliner", "Abenteuer", "RC-Auto", "Reiten", "Segeln", "Schneeschuh", "Eislaufen", "Trampolin", "Kartoffel", "Song-Quiz", "Metronom", "Blitzer", "Eierlauf",
   "Stopptanz", "Knopf-Duell", "Flitzi sagt", "Eckenjagd", "Labyrinth", "Wetter", "Werkzeuge", "Krümeljagd", "Pistenflitzer", "Hopp, Flitzi!" };
-const int AKTIVITAETEN = 32;
+const int AKTIVITAETEN = 32;                       // ein neues Spiel bekommt die nächste Nummer, hier und in den beiden Listen oben
+static_assert(sizeof FAHRZEUG / sizeof FAHRZEUG[0] == AKTIVITAETEN && sizeof AKTIVITAET / sizeof AKTIVITAET[0] == AKTIVITAETEN, "In FAHRZEUG oder AKTIVITAET fehlt eine Aktivität");
+static_assert(AKTIVITAETEN <= FlitziLiebling::HOECHSTENS, "So viele Lieblinge kann die Handy-Seite nicht");
+// In dieser Reihenfolge blättert man am Gerät. Die Nummern bleiben dabei, wie sie sind: Sie stehen so in den Fahrten und in den gespeicherten Lieblingen.
+constexpr int REIHENFOLGE[] = { 0, 1, 2, 3, EINRAD, SKI, WANDERN, LAUFEN, INLINER, ABENTEUER, RCAUTO, REITEN, SEGELN, SCHNEESCHUH, EISLAUFEN, TRAMPOLIN, KARTOFFEL, QUIZ, METRONOM, BLITZER, EIERLAUF, TANZ, DUELL, SAGT, ECKEN, KUGEL, KRUEMEL, PISTE, HOPP, SCHATZ, WETTER, FORSCHEN };
+static_assert(FlitziLiebling::jedeEinmal(REIHENFOLGE, AKTIVITAETEN), "In REIHENFOLGE fehlt eine Aktivität, oder eine steht doppelt da");
 bool ohneFahrt() { return womit >= KARTOFFEL; }    // die Spiele, das Wetter und das Forschen
 // Durch diese blättert man am Gerät, am Handy lassen sie sich ändern: Schlitten, Downhill, Schatzsuche, Wandern, Eierlauf, Stopptanz, Flitzi sagt, Wetter, Forscher-Werkzeuge
-const uint32_t LIEBLINGE = 1UL << 0 | 1UL << 1 | 1UL << SCHATZ | 1UL << WANDERN | 1UL << EIERLAUF | 1UL << TANZ | 1UL << SAGT | 1UL << WETTER | 1UL << FORSCHEN;
-uint32_t lieblinge = LIEBLINGE;
+const uint64_t LIEBLINGE = 1ULL << 0 | 1ULL << 1 | 1ULL << SCHATZ | 1ULL << WANDERN | 1ULL << EIERLAUF | 1ULL << TANZ | 1ULL << SAGT | 1ULL << WETTER | 1ULL << FORSCHEN;
+uint64_t lieblinge = LIEBLINGE;
 const char* vorweg() { return womit == FORSCHEN ? "Forscher-" : ohneFahrt() && womit != WETTER ? "Spiel:" : "Heute:"; }
 bool wandert() { return womit == WANDERN || womit == SCHNEESCHUH; }
 bool mitSchritten() { return wandert() || womit == LAUFEN || womit == ABENTEUER; }

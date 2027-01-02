@@ -79,6 +79,7 @@ void spielWert() {
 void forschenZeigen() {
   int nr = FlitziForschen::schritt() == FlitziForschen::WAHL ? -1 : FlitziForschen::werkzeug();
   FlitziWeb::forschen(womit == FORSCHEN, FlitziForschen::team(), nr, FlitziForschen::ohneFlitzi(), FlitziForschen::drehwert());
+  FlitziWeb::kompass(FlitziKompass::eingestellt());
 }
 
 // Eierlauf: höchste geschaffte Stufe auf der Handy-Seite, dieselbe wie in Mission 6

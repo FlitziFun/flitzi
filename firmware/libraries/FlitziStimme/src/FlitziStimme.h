@@ -16,6 +16,7 @@
 //   TRAURIG    langsam abwärts               Rekord gelöscht
 //   MUEDE      gähnend, ganz tief            schläft ein
 //   REKORD     Fanfare mit Triller           neuer Rekord
+//   KLING      heller, langer Ton            beim Mitzählen auf der Schaukel
 //   HIER       lauter Ruf, dreimal hoch      „Flitzi suchen“ am Handy
 //
 // So benutzt man es (siehe firmware/flitzi/flitzi.ino):
@@ -43,7 +44,7 @@
 
 namespace FlitziStimme {
 
-enum Laut { HALLO, PLAPPERN, FRAGE, JA, FREUDE, WUIII, SCHRECK, BRUMMEL, SCHWINDEL, TRAURIG, MUEDE, REKORD, SCHNARCHEN, AUFWACHEN, NEIN, KICHERN, HIER, PIEP, HOPP, DUCKEN, BUMS, ANZAHL_LAUTE };
+enum Laut { HALLO, PLAPPERN, FRAGE, JA, FREUDE, WUIII, SCHRECK, BRUMMEL, SCHWINDEL, TRAURIG, MUEDE, REKORD, SCHNARCHEN, AUFWACHEN, NEIN, KICHERN, HIER, PIEP, HOPP, DUCKEN, BUMS, KLING, ANZAHL_LAUTE };
 
 static const int RATE = 16000;   // Samples pro Sekunde
 
@@ -156,6 +157,9 @@ static void plane(Laut l) {
       break;
     case BUMS:         // stolpert
       dazu(700, 180, 320);
+      break;
+    case KLING:        // zählt mit: hell und lang, damit man ihn draußen und im Rucksack hört
+      dazu(2600, 2600, 350, GLEITEN, 1.6f);   // mehr würde auf „laut“ verzerren
       break;
     default: break;
   }
@@ -278,6 +282,44 @@ inline bool mische(int16_t* puffer, int n) {
   return klingt;
 }
 
+// ---------------------------------------------------------------- Saxophon
+namespace intern {
+static float saxWelle[256];                                  // viele Obertöne, das schnarrt wie ein Rohrblatt
+static volatile int saxMidi = 0, saxMs = 0;                  // Wunsch von außen
+static float saxHertz = 0, saxZiel = 0, saxPhase = 0, saxLaut = 0;
+static int saxPos = 0, saxRest = 0;                          // Samples seit dem Anblasen und bis zum Ende
+static bool blaest() { return saxMidi || saxRest > 0 || saxLaut > 0; }
+static void stimmeSaxophon() {
+  static const float OBER[] = {1, 0.85f, 0.6f, 0.45f, 0.3f, 0.24f, 0.16f, 0.1f, 0.06f};
+  for (int i = 0; i < 256; i++) { saxWelle[i] = 0; for (int k = 0; k < 9; k++) saxWelle[i] += OBER[k] * sinf(i * 6.2831853f / 256 * (k + 1) + k * 0.7f) * 0.42f; }
+}
+}  // namespace intern
+
+// Ein Ton vom Saxophon, 60 ist das mittlere C. Ein neuer Ton löst den alten ab, er bläst immer nur einen.
+inline void saxton(int midi, int ms) { intern::saxMs = ms; intern::saxMidi = midi; }
+
+// Mischt das Saxophon in puffer: weich anblasen, kurz von unten in den Ton hinein, bei langen Tönen zittert er ein wenig
+inline void blase(int16_t* puffer, int n) {
+  using namespace intern;
+  if (!blaest()) return;
+  if (saxWelle[32] == 0) stimmeSaxophon();
+  if (saxMidi) {
+    saxZiel = 440 * powf(2, (saxMidi - 69) / 12.0f); saxMidi = 0;
+    if (saxLaut < 0.05f) saxHertz = saxZiel * 0.94f;
+    saxRest = (saxMs - 35) * (RATE / 1000); saxPos = 0;
+  }
+  for (int i = 0; i < n; i++) {
+    saxLaut += saxRest > 0 ? (0.5f - saxLaut) * 0.004f : -0.0006f;
+    if (saxLaut < 0) saxLaut = 0;
+    if (saxRest > 0) saxRest--;
+    saxHertz += (saxZiel - saxHertz) * 0.0025f;
+    const float t = ++saxPos / (float)RATE, zittern = t > 0.25f ? sinf(t * 34) * 0.008f : 0;
+    saxPhase += saxHertz * (1 + zittern) / RATE; if (saxPhase >= 1) saxPhase -= 1;
+    const float v = puffer[i] + (saxWelle[(int)(saxPhase * 256) & 255] + rauschen() * 0.035f) * saxLaut * lautstaerke * 30000;
+    puffer[i] = (int16_t)(v > 32000 ? 32000 : (v < -32000 ? -32000 : v));
+  }
+}
+
 // ---------------------------------------------------------------- Dauerton
 namespace intern {
 static volatile int dauerHertz = 0;
@@ -329,11 +371,12 @@ static bool fuelle(int16_t* puffer, int n) {
   int w = wunsch;
   if (w >= 0) { wunsch = -1; zufallsStart(esp_random()); plane((Laut)w); spricht = true; }
   while (schlagRaus != schlagRein) { schlage((Schlag)schlagListe[schlagRaus]); schlagRaus = (schlagRaus + 1) & 7; }
-  if (!spricht && !trommelt() && !dauerHertz && dauerLaut <= 0) return false;
+  if (!spricht && !trommelt() && !blaest() && !dauerHertz && dauerLaut <= 0) return false;
   int da = spricht ? erzeuge(puffer, n) : 0;
   if (da == 0) spricht = false;
   for (int i = da; i < n; i++) puffer[i] = 0;           // Rest mit Stille füllen
   mische(puffer, n);                                    // Schlagzeug obendrauf
+  blase(puffer, n);
   summe(puffer, n);
   return true;
 }

@@ -1,5 +1,41 @@
 # Was ist neu?
 
+## Version 1.13 vom 01.01.2027
+
+- **Flitzi am Saxophon:** Wenn gerade nichts los ist, holt Flitzi jetzt manchmal sein Saxophon heraus. Er kann zwei Lieder. Erkennt ihr sie?
+
+**Repariert**
+
+- Spielt Flitzi neben der Uhr Klavier, hört man ihn jetzt auch. Und das Schlagzeug kommt dort ebenfalls dran.
+- Der Kompass folgt jetzt immer dem Magnetsensor, und die Nadel dreht sich flotter mit. Vorher zeigte er im Stehen manchmal noch eine alte Richtung vom GPS.
+- Beim Einstellen vom Kompass rollt der Ball jetzt gleichmäßig eine ganze Runde über die Acht. Vorher blieb er oft hängen, und manchmal war Flitzi schon nach den ersten Stücken fertig.
+- Flitzi bleibt nicht mehr stehen, wenn er sich die Einstellung vom Kompass merkt.
+- Vor der Zahl am Kompass steht wieder „Mag“, denn sie kommt vom Magnetsensor.
+- Der Kompass verschwindet nicht mehr kurz vom Display. Zieht ein Handy daran, steht eine Welle vor der Zahl.
+
+## Version 1.12 vom 01.01.2027
+
+- **Echte Stoppuhr bei den Forscher-Werkzeugen:** Der Startknopf startet, der Stoppknopf stoppt. Wer läuft am schnellsten um den Spielplatz? Flitzi merkt sich auch eure Runden.
+- **Die Uhr fürs Schaukeln heißt jetzt Schaukeluhr:** Bei jedem Hin und Her kommt ein heller Ton statt der Trommel. So hört ihr draußen, dass Flitzi mitzählt.
+- **Kompass am Handy einrichten:** Unter „Einstellen“ seht ihr, ob der Kompass eingestellt ist, und könnt ihn dort neu einstellen.
+- **Empfang beim Kompass:** Oben rechts seht ihr jetzt auch beim Kompass, wie gut Flitzi die Satelliten hört.
+- **WLAN mit Teamnummer:** Im Klassen-Modus heißt Flitzis WLAN nach eurem Team. So findet am Handy jedes Team seinen Flitzi.
+- **„Flitzi Box OS“ auf dem Display:** Beim Einschalten zeigt Flitzi jetzt, wie sein Programm heißt.
+
+**Repariert**
+
+- „Wo bist du?“ kann niemand mehr ausnutzen, damit Flitzi dauernd piept: Nach drei Rufen kurz hintereinander hat er eine halbe Stunde Ruhe.
+- Schläft Flitzi in der Pause ein, geht es jetzt mit dem ersten Druck auf den Startknopf weiter. Der Weg zählt danach auch schneller wieder mit.
+- Die Datei für Strava zieht nach einer Pause keine falsche Linie mehr quer über die Karte.
+- Der Kompass merkt sich, wie er eingestellt ist, auch nach dem Ausschalten. Der Ball bleibt immer auf der Acht und hüpft nicht mehr.
+- Der Kompass behält die Richtung vom GPS fünf Minuten statt einer. Fehlt sie, sagt er, ob ihr gehen müsst oder ob er noch sucht.
+- Flitzis Handy-Seite lädt jetzt auch mitten in einer Aktivität ganz. Vorher war manchmal nur der blaue Kopf zu sehen.
+- „Flitzi sagt“ zeigt jetzt auch das Drehen als Bild: Flitzi flach halten und einmal ganz herumdrehen. Er erkennt es besser, auch langsam, und ihr seht, wie weit ihr seid.
+- Bei „Hopp, Flitzi!“ steht Flitzi nach dem Ducken etwas früher wieder auf.
+- Beim Werkzeug „Funk“ steht jetzt da, wen Flitzi gerade misst. Sind mehrere in der Nähe, wechselt ihr mit dem Startknopf. Auch der Empfangs-Flitzi am Laptop zählt mit.
+- Beim Experiment „Wie schnell ist der Schall?“ kommt jeder Schlag in die Tabelle am Laptop.
+- Flitzi merkt sich die Wettervorhersage. Nach einem Neustart und unterwegs ohne WLAN zeigt er sie weiter, bis sie abgelaufen ist.
+
 ## Version 1.11 vom 01.01.2027
 
 - **Kompass einstellen wie ein Spiel:** Kippt Flitzi und führt einen Punkt über die liegende Acht. Die Linie füllt sich dort, wo ihr wart. Seid ihr zu schnell oder zu steil, sagt er es euch.

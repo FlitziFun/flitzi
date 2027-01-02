@@ -40,8 +40,11 @@
 #include <FlitziPiste.h>     // Pistenflitzer: auf dem Schlitten den Hindernissen ausweichen
 #include <FlitziHopp.h>      // Hopp, Flitzi!: hüpfen und ducken mit zwei Knöpfen
 #include <FlitziStartbild.h> // Uhrzeit, Datum und Wetter, wenn nichts los ist
+#include <FlitziStartname.h> // beim Einschalten: welche Software läuft
 #include <FlitziNetz.h>    // Logbuch auf der Handy-Seite, auf Wunsch Fahrten nach flitzi.fun
 #include <FlitziWach.h>      // hält im Schlaf die Powerbank wach
+#include <FlitziMissweisung.h>   // vom Magnetpol zum echten Norden
+#include <FlitziKompassSeite.h>  // „Kompass einrichten“ am Handy
 #include <FlitziEinbauSeite.h>   // „Sensor einrichten“ am Handy
 #include <FlitziTest.h>     // Selbsttest am Handy
 #include <FlitziRuf.h>      // I²C-Suche: Wer antwortet an D4 und D5?
@@ -55,6 +58,7 @@ void auswahlAuf(bool ton);  void auswahlWeiter();  void auswahlZu();      // Aus
 bool startbildZu();  bool uhrZuSehen();                                   // Ruhe.h
 void eierlaufWert();                                                      // Einstellungen.h
 void wetterKnopf();                                                       // Spiele.h
+int empfangsBalken();                                                     // Statuszeile.h
 bool testLaeuft();                                                        // Selbsttest.h
 
 U8G2_SSD1309_128X64_NONAME0_F_HW_I2C oled(U8G2_R0, U8X8_PIN_NONE);
@@ -62,10 +66,11 @@ Adafruit_BNO08x bno;  sh2_SensorValue_t wert;
 TinyGPSPlus gps;  I2SClass ton;  Preferences speicher;
 
 float g = 9.8, v = 0, top = 0, rekord = 0;
-int buckel = 0, womit = 0;                         // womit: 0 Schlitten, 1 Downhill, 2 Pumptrack, 3 Seifenkiste, 4 Schatzsuche, 5 Einrad, 6 Ski, 7 Wandern, 8 Laufen, 9 Inliner, 10 Abenteuer (alles gemischt, speichert alles), 11 RC-Auto (fährt oben auf dem ferngesteuerten Auto mit), 12 Reiten, 13 Segeln, 14 Schneeschuhwandern, 15 Eislaufen, 16 Trampolin, 17 Heiße Kartoffel, 18 Song-Quiz, 19 Metronom, 20 Blitzer, 21 Eierlauf, 22 Stopptanz, 23 Knopf-Duell, 24 Flitzi sagt, 25 Eckenjagd, 26 Kugel-Labyrinth, 27 Wetter, 28 Forscher-Werkzeuge, 29 Krümeljagd, 30 Pistenflitzer, 31 Hopp, Flitzi! (letzte freie Nummer: Die Lieblinge haben 32 Bits) (neue Spiele kommen hinten dazu, dann verschiebt sich nichts Gespeichertes, siehe platz())
+int buckel = 0, womit = 0;                         // womit: 0 Schlitten, 1 Downhill, 2 Pumptrack, 3 Seifenkiste, 4 Schatzsuche, 5 Einrad, 6 Ski, 7 Wandern, 8 Laufen, 9 Inliner, 10 Abenteuer (alles gemischt, speichert alles), 11 RC-Auto (fährt oben auf dem ferngesteuerten Auto mit), 12 Reiten, 13 Segeln, 14 Schneeschuhwandern, 15 Eislaufen, 16 Trampolin, 17 Heiße Kartoffel, 18 Song-Quiz, 19 Metronom, 20 Blitzer, 21 Eierlauf, 22 Stopptanz, 23 Knopf-Duell, 24 Flitzi sagt, 25 Eckenjagd, 26 Kugel-Labyrinth, 27 Wetter, 28 Forscher-Werkzeuge, 29 Krümeljagd, 30 Pistenflitzer, 31 Hopp, Flitzi! (neue Spiele kommen hinten dazu, dann verschiebt sich nichts Gespeichertes, siehe platz())
 
 // Die Teile von diesem Programm. Die Reihenfolge zählt: Jeder kennt nur, was über ihm steht.
 #include "Aktivitaeten.h"   // Welche Aktivitäten es gibt, in der Reihenfolge ihrer Nummern, und was bei jeder gilt
+#include "Gemerkt.h"        // Letzte Wahl und Lieblinge im Speicher
 #include "Zustand.h"        // Was Flitzi sich im Betrieb merkt
 #include "Aufzeichnung.h"   // Was von einer Fahrt bleibt
 #include "Messwerte.h"        // für den Empfangs-Flitzi am Laptop
@@ -100,6 +105,7 @@ void freunde() {
 
 void setup() {
   FlitziAus::weiterschlafen();                      // ausgeschaltet: nur kurz die Powerbank wach halten
+  FlitziKompassSeite::start();                      // Seite „Kompass einrichten“
   FlitziEinbauSeite::start();                       // Seite „Sensor einrichten“
   FlitziTest::start();                              // Seite „Selbsttest“
   FlitziFreunde::start();                           // Seite „Flitzi-Freunde“
@@ -118,7 +124,6 @@ void setup() {
   ton.setPins(D0, D1, D2);
   ton.begin(I2S_MODE_STD, 16000, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
   FlitziStimme::start(ton);                         // Stimme läuft nebenher, das Gesicht ruckelt nicht
-  FlitziGesicht::mitKlavier(true);                  // der Ton dazu kommt in loop(), siehe klavierton()
   if (FlitziAus::geweckt()) FlitziStimme::sage(FlitziStimme::AUFWACHEN);
   FlitziAus::aufwachen(oled);                       // mit einem Knopf geweckt: erst mal die Augen reiben
   if (!FlitziSinne::start(bno, true)) FlitziWeb::sage("Ich finde meinen Bewegungssensor nicht. Kabel prüfen, dann neu einstecken.");
@@ -130,6 +135,7 @@ void setup() {
   speicherOk = FlitziSpeicher::oeffnen(speicher);   // vor „rek0“: Daran erkennt er, dass hier schon einmal ein Tacho lief
   FlitziEinbau::viertel = speicher.getUChar("einbau", 0) % 4;
   stoppDa = speicher.getBool("stoppDa", false);
+  magnetErinnern();
   if (!speicher.isKey("rek0")) speicher.putFloat("rek0", speicher.getFloat("rekord", 0));   // früher gab es einen für alles, der gehört jetzt dem Schlitten
   for (int i = 0; i < FlitziFelder::ARTEN; i++) felder[i] = FlitziFelder::VOREIN[i];
   size_t alteFelder = speicher.getBytesLength("felder");   // vor einer neuen Aktivität gespeichert: kürzer, gilt trotzdem
@@ -162,11 +168,7 @@ void setup() {
     if (voll) FlitziWeb::sage(VOLL);
     logbuchStand();
   } else FlitziWeb::fahrtenVerschlossen();
-  // Die letzte Wahl bleibt gespeichert. Mit jeder neuen Aktivität rücken die Spiele eine Nummer weiter, deshalb heißt sie dann anders.
-  womit = speicher.getInt("womit", 0);              // bis Build 398
-  womit = speicher.getInt("akt", womit >= 11 ? womit + 1 : womit);   // bis Build 469
-  womit = speicher.getInt("akt2", womit >= 12 ? womit + 4 : womit);   // bis Build 575
-  womit = constrain(speicher.getInt("akt3", womit >= 16 ? womit + 1 : womit), 0, AKTIVITAETEN - 1);
+  womit = letzteWahl(speicher);
   FlitziForschen::ohneFlitzi(speicher.getUShort("fohne2", speicher.getUChar("fohne", 0)));   // seit dem neunten Werkzeug reichen acht Bits nicht mehr
   FlitziForschen::klasse(constrain(speicher.getInt("klasse", 0), 0, 10));
   FlitziMesspost::an(speicher.getUShort("empf", 0));
@@ -175,10 +177,7 @@ void setup() {
   FlitziStimme::lautstaerke(tonJetzt());
   rekordLaden(); felderZeigen();
   FlitziWeb::auswahl("Was machen wir heute?", "Schlitten|Downhill|Pumptrack|Seifenkiste|Schatzsuche|Einrad|Skifahren|Wandern|Laufen|Inlineskaten|Abenteuer|RC-Auto|Reiten|Segeln|Schneeschuhwandern|Eislaufen|Trampolin|=Spiele=Heiße Kartoffel|Song-Quiz|Metronom|Blitzer|Eierlauf|Stopptanz|Knopf-Duell|Flitzi sagt|Eckenjagd|Kugel-Labyrinth|=Flitzi weiß es=Wetter|Forscher-Werkzeuge|Krümeljagd|Pistenflitzer|Hopp, Flitzi!", womit);
-  lieblinge = speicher.getUInt("lieb", 0);          // bis Build 575 ohne Trampolin: Die Spiele rücken eins weiter
-  lieblinge = speicher.getUInt("lieb2", (lieblinge & 0xFFFF) | (lieblinge >> 16) << 17);
-  lieblinge = speicher.getUInt("lieb3", lieblinge ? lieblinge | 1UL << FORSCHEN : 0);   // bis Build 603 ohne Forschen: Das kommt einmal dazu
-  lieblinge = FlitziLiebling::sauber(lieblinge, AKTIVITAETEN, LIEBLINGE);
+  lieblinge = gemerkteLieblinge(speicher);
   FlitziWeb::lieblinge(lieblinge);
   FlitziWeb::suchen();                              // Knopf „Flitzi suchen“ auf der Handy-Seite
   FlitziWeb::knopfPflicht();                        // neue Firmware und Löschen nur mit Druck am Flitzi
@@ -192,6 +191,8 @@ void setup() {
   if (womit == SCHATZ) FlitziSchatz::an();
   FlitziGesicht::aktivitaet(FAHRZEUG[womit]);
   if (!FlitziAus::geweckt()) FlitziStimme::sage(FlitziStimme::HALLO);
+  startname();
+  FlitziWeb::wlanNach(FlitziForschen::team());      // vor dem QR-Code: Im Klassen-Modus heißt das WLAN nach dem Team
   FlitziWeb::qrCode(oled, D3);                 // Handy-Kamera drauf: WLAN und Startseite (Knopf überspringt)
   FlitziForschen::warte(millis());
   if (!inDerKlasse()) auswahlAuf(false);            // was ist heute dran?
@@ -227,12 +228,13 @@ void loop() {
   suchrufe(test);
   finden(zu);
   knopfFrage(zu || test);
-  sensorEinrichten(!zu && !unterwegs && !start.zaehlt && !start.offen() && !spielLaeuft());
+  const bool ruhig = !zu && !unterwegs && !start.zaehlt && !start.offen() && !spielLaeuft();   // Zeit zum Einrichten
+  sensorEinrichten(ruhig);
   FlitziWach::halte((zu || startbild || FlitziGesicht::schlaeftSeit()) && !FlitziNetz::beschaeftigt());
   kartoffel(zu || test);
   eierlauf(zu || test);
   spiel(zu || test);
-  forschen(zu || test);
+  forschen(zu || test, kompassEinrichten(ruhig && !test));
   Messwerte::lauf(!zu && !test && !waehltAb);
   if (zu || test || waehltAb || FlitziWeb::gesucht()) { FlitziQuizSpiel::halt(); FlitziMetronom::halt(); FlitziBlitzer::halt(); } else { FlitziQuizSpiel::takt(); FlitziMetronom::takt(); FlitziBlitzer::takt(); }
   auswahlOffen();
@@ -292,10 +294,10 @@ void loop() {
     } else if (wert.sensorId == SH2_GAME_ROTATION_VECTOR) {
       const auto& l = wert.un.gameRotationVector;
       FlitziKompass::dreh(l.real, l.i, l.j, l.k);
-      acht.fuehle(l.real, l.i, l.j, l.k, drehtempo, millis());
+      acht.fuehle(l.real, l.i, l.j, l.k, millis());
     } else if (wert.sensorId == SH2_ROTATION_VECTOR) {
       const auto& l = wert.un.rotationVector;
-      FlitziKompass::magnet(l.real, l.i, l.j, l.k, wert.status & 3, millis());
+      FlitziKompass::magnet(l.real, l.i, l.j, l.k, wert.status & 3, drehtempo, millis());
     }
   }
 
@@ -350,7 +352,7 @@ void loop() {
       FlitziWeb::gefunden(); letzterDruck = 0;
     } else if (gedrueckt && FlitziNetz::wartet()) {        // auf der Handy-Seite gefragt: „Seid ihr das?“
       FlitziNetz::ja(); letzterDruck = 0; FlitziStimme::sage(FlitziStimme::JA);
-    } else if (gedrueckt && (FlitziGesicht::wecken() | startbildZu())) {   // der erste Druck weckt ihn nur, vom Startbild holt er zurück
+    } else if (gedrueckt && (FlitziGesicht::wecken() | startbildZu()) && !start.haelt()) {   // der erste Druck weckt ihn nur, vom Startbild holt er zurück. In der Pause schläft er nach einer Minute ein, da geht es gleich weiter
       letzterDruck = 0;
     } else if (waehltAb && !los) {                  // Auswahl offen, das Loslassen zählt für nichts
       if (gedrueckt && stoppDa) auswahlZu();        // Blitzer, Eckenjagd, Forschen und Schatzsuche: nur hinein, der Druck hat dort eine eigene Bedeutung
@@ -406,7 +408,7 @@ void loop() {
     if (frageAb && frageKlingel) frageAb = millis() | 1;   // die Zeit zum Bestätigen läuft ab dem Loslassen
   }
 
-  if (FlitziWeb::neueLieblinge(lieblinge)) speicher.putUInt("lieb3", lieblinge);
+  if (FlitziWeb::neueLieblinge(lieblinge)) merkeLieblinge(speicher, lieblinge);
   if (inDerKlasse()) FlitziWeb::waehle(womit);      // da gibt es nichts anderes
   if ((FlitziWeb::getippt() && waehltAb) || FlitziWeb::gewaehlt() != womit) { FlitziGesicht::wecken(); aktivitaet(FlitziWeb::gewaehlt()); waehltAb = 0; heuteAb = millis() | 1; suche = womit == SCHATZ; heiss = womit == KARTOFFEL; quiz = womit == QUIZ; }   // am Handy umgeschaltet
 
@@ -445,19 +447,20 @@ void loop() {
     startbildPruefen();
     bool nurZahlen = allein() && !waehltAb && !uhrZuSehen() && !FlitziGesicht::schlaeftSeit();   // beim Schlafen kommt er wieder hervor
     FlitziGesicht::untenFrei(uhrZuSehen() || auswahlZuSehen() || suche || ohneFahrt() ? 0 : 10);   // da steht der Name der Aktivität
-    if (uhrZuSehen()) {
-      if (FlitziGesicht::szene() == FlitziGesicht::SCHLAGZEUG) FlitziGesicht::spiele(FlitziGesicht::TANZEN, 3500);   // das Becken steht der Uhr im Weg
-      FlitziStartbild::hinten(oled, FlitziNetz::wetter(), millis());
-    }
+    if (uhrZuSehen()) FlitziStartbild::hinten(oled, FlitziNetz::wetter(uhr.utc(millis())), millis());
+    const bool musik = !ohneFahrt() || uhrZuSehen();   // zu hören ist er unterwegs und im Startbild mit der Uhr. Klavier und Saxophon spielt er auch nur dort
+    FlitziGesicht::mitMusik(musik);
     FlitziGesicht::zeichne(oled, millis());
     int tr = FlitziGesicht::treffer();              // am Schlagzeug: jeder Schlag bekommt seinen Ton
-    if (tr && !ohneFahrt() && !nurZahlen && !uhrZuSehen()) FlitziStimme::trommel(tr == 3 ? FlitziStimme::BECKEN : (tr == 1 ? FlitziStimme::TROMMEL_TIEF : FlitziStimme::TROMMEL_HOCH));
+    if (tr && musik && !nurZahlen) FlitziStimme::trommel(tr == 3 ? FlitziStimme::BECKEN : (tr == 1 ? FlitziStimme::TROMMEL_TIEF : FlitziStimme::TROMMEL_HOCH));
     int rechts, links;
-    if (FlitziGesicht::tasten(rechts, links) && !ohneFahrt() && !nurZahlen && !uhrZuSehen()) {   // am Klavier genauso
+    if (FlitziGesicht::tasten(rechts, links) && musik && !nurZahlen) {   // am Klavier genauso
       if (rechts) FlitziStimme::klavierton(rechts);
       if (links) FlitziStimme::klavierton(links);
     }
-    if (uhrZuSehen()) FlitziStartbild::vorne(oled, uhr.lokal(millis()), FlitziNetz::wetter());
+    int hoehe, dauer;
+    if (FlitziGesicht::blaest(hoehe, dauer) && musik && !nurZahlen) FlitziStimme::saxton(hoehe, dauer);   // und am Saxophon
+    if (uhrZuSehen()) FlitziStartbild::vorne(oled, uhr.lokal(millis()), FlitziNetz::wetter(uhr.utc(millis())));
     else if (auswahlZuSehen()) auswahlText();
     else if (ohneFahrt() && FlitziGesicht::schlaeftSeit()) schlafbild();
     else if (heiss) { oled.clearBuffer(); FlitziKartoffel::zeichne(oled, millis()); }
@@ -494,6 +497,7 @@ void loop() {
     if (frageAb && start.offen()) { oled.clearBuffer(); FlitziZeichen::gross(oled, FlitziZeichen::STOPP, "Ende? Nochmal!"); }
     else if (zeichen && millis() - zeichenAb < zeichenDauer) { oled.clearBuffer(); FlitziZeichen::gross(oled, zeichen, zeichenText); }
     else if (bittetUmsHandy()) { oled.clearBuffer(); FlitziWetter::weg(oled, FlitziWetter::HANDY, "Trennt kurz das Handy", "Dann schicke ich Fahrten", millis()); }
+    if (acht.aufWunsch() && acht.offen()) { oled.clearBuffer(); FlitziZeichen::kompass(oled, acht, millis()); }
     if (start.zaehlt && !ohneFahrt()) { oled.clearBuffer(); FlitziZeichen::countdown(oled, start.rest(millis()), AKTIVITAET[womit], millis()); }
     knopfBild();
     oled.sendBuffer();

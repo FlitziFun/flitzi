@@ -1,12 +1,12 @@
 // FlitziForscherFunk: was Flitzis beim Forschen funken: Messrufe für „Funk“ und Wörter für den Geheimcode.
 //
 //   FlitziForscherFunk::start();                       // in setup()
-//   FlitziForscherFunk::messen(true);                  // ruft zehnmal in der Sekunde, der andere misst, wie viel ankommt
+//   FlitziForscherFunk::messen(true, 0x3C4D, "Blitz"); // ruft zehnmal in der Sekunde mit seinem Namen, der andere misst, wie viel ankommt
 //   FlitziForscherFunk::schicke("IOLWCL", team);       // Ein Wort an alle, die gerade den Geheimcode offen haben
 //   FlitziForscherFunk::Paket p; int dbm;
 //   while (FlitziForscherFunk::da(p, dbm)) …           // in loop()
 //
-// Es geht nur hinaus, was jemand eintippt, dazu die Teamnummer und eine Zahl, die bei jedem Einschalten neu gewürfelt wird.
+// Hinaus gehen nur, was jemand eintippt, die Teamnummer, eine gewürfelte Zahl und bei „Funk“ sein Name. Im Klassen-Modus ist das nur „Flitzi 3C4D“.
 #pragma once
 #include "FlitziFunk.h"
 
@@ -47,7 +47,19 @@ inline void start() {
   memcpy(mein.marke, MARKE, 4); mein.id = esp_random() | 1;
   FlitziFunk::hoere(MARKE, gehoert);
 }
-inline void messen(bool an) { intern::misst = an; }
+// Ein Messruf beginnt mit „#“, den vier Stellen und dem Namen. Bis Version 1.11 stand dort nichts oder ein altes Wort, das überhören ältere Flitzis
+inline void messen(bool an, uint16_t nummer = 0, const char* name = "") {
+  using namespace intern;
+  misst = an;
+  if (an && !nochmal) snprintf(mein.text, sizeof mein.text, "#%04X%s", nummer, name);
+}
+// Wer ruft da? nummer 0: ein älterer Flitzi, der es nicht verrät. name leer: Es gilt „Flitzi 3C4D“
+inline void werRuft(const Paket& p, uint16_t& nummer, const char*& name) {
+  nummer = 0; name = "";
+  if (p.art != MESSRUF || p.text[0] != '#' || strlen(p.text) < 5) return;
+  char vier[5]; strlcpy(vier, p.text + 1, sizeof vier);
+  nummer = strtoul(vier, nullptr, 16); name = p.text + 5;
+}
 inline void schicke(const char* text, int team) {
   using namespace intern;
   strlcpy(mein.text, text, sizeof mein.text);

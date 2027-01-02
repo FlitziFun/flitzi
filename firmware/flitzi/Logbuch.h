@@ -69,7 +69,6 @@ void logbuch() {
     letzterPunkt += punktAlle();
     String z = "P," + String((letzterPunkt - fahrtStart) / 1000) + ",";
     bool ort = womit != TRAMPOLIN && FlitziSinne::ortBekannt(gps);   // das Trampolin steht zu Hause, das muss niemand wissen
-    if (nachPause) { nachPause = ort = false; stossSekunde = 0; }   // ohne Ort und ohne Stoß: Daran erkennt das Logbuch die Pause (lesen.js)
     if (ort) z += String(gps.location.lat(), 6) + "," + String(gps.location.lng(), 6);
     else z += ",";
     z += "," + String(v, 1) + "," + String((int)(stossSekunde * 10)) + "," + String(buckelSekunde) + "," + String(sprungSekunde);

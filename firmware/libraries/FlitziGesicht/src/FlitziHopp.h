@@ -30,7 +30,7 @@ static const int TEMPO = 126;
 namespace intern {
 static const int BODEN = 54, X = 22, VIELE = 4;                       // Bodenlinie, Flitzis Platz, so viele Hindernisse gibt es zugleich
 static const float METER = 12;                                        // Punkte je Meter
-static const uint32_t AUFHOEREN = 3000, GEDULD = 150, HUEPFT_MIN = 100, DUCKT_MIN = 250, DUCKT_MAX = 700, STEHT_MIN = 250, SPERRE = 900, PRELLT = 25;
+static const uint32_t AUFHOEREN = 3000, GEDULD = 150, HUEPFT_MIN = 100, DUCKT_MIN = 250, DUCKT_MAX = 550, STEHT_MIN = 250, SPERRE = 900, PRELLT = 25;
 static const float ABSPRUNG = 118, SCHWER = 520, SCHWEBT = 270;       // Punkte je Sekunde. Solange der Knopf gedrückt ist, zieht es ihn schwächer herunter
 
 struct Ding { Art art = STEIN; float x = -99; int breit = 0, form = 0; bool weg = true; };

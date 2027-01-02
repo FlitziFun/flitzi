@@ -6,7 +6,7 @@ namespace FlitziGesicht {
 
 enum Stimmung { BEREIT, SCHNELL, SPRUNG, BREMSEN, REKORD, SCHWINDELIG, MUEDE, SCHLAEFT, AUFWACHEN, LACHEN, SAUER, TRAURIG };
 // Was die Kamera zeigt: NAH = nur das Gesicht, sonst der ganze Flitzi
-enum Szene { NAH, WINKEN, TANZEN, LAUFEN, SCHLAGZEUG, RODELN, DOWNHILL, PUMPTRACK, SEIFENKISTE, EINRAD, SKI, WANDERN, RENNEN, INLINER, ABENTEUER, RCAUTO, KARTE, REITEN, SEGELN, SCHNEESCHUH, EISLAUFEN, TRAMPOLIN, KLAVIER };
+enum Szene { NAH, WINKEN, TANZEN, LAUFEN, SCHLAGZEUG, RODELN, DOWNHILL, PUMPTRACK, SEIFENKISTE, EINRAD, SKI, WANDERN, RENNEN, INLINER, ABENTEUER, RCAUTO, KARTE, REITEN, SEGELN, SCHNEESCHUH, EISLAUFEN, TRAMPOLIN, KLAVIER, SAXOPHON };
 
 namespace intern {
 static int achseQuer = 1, achseLaengs = 2;
@@ -43,12 +43,15 @@ static int huepfTakt = 900;
 static float strecke = 0;      // so weit ist der Boden schon vorbeigezogen (Pixel)
 static int trefferNeu = 0;     // letzter Schlag am Schlagzeug, für den Ton
 static float schlagAlt[2] = {0, 0};
+static const FlitziAmSaxophon::Lied* saxLied = &FlitziAmSaxophon::LIEDER[0];
+static uint32_t saxAb = 0;                 // da beginnt das Lied auf dem Saxophon
+static int saxAlt = -1, saxTon = 0, saxDauer = 0;   // zuletzt gespielter Schritt; neuer Ton für den Sketch, siehe blaest()
 static const FlitziAmKlavier::Lied* klavierLied = &FlitziAmKlavier::LIEDER[0];
-static bool kannKlavier = false;           // siehe mitKlavier()
+static bool kannMusik = false;             // siehe mitMusik()
 static uint32_t klavierAb = 0;             // da beginnt das Lied
 static int achtelAlt = -1;                 // zuletzt gespieltes Achtel
 static int tasteRechts = 0, tasteLinks = 0;   // neue Töne für den Sketch, siehe tasten()
-static bool faehrt(Szene sz) { return sz == RODELN || sz == DOWNHILL || sz == PUMPTRACK || sz == SEIFENKISTE || (sz >= EINRAD && sz != KARTE && sz != KLAVIER); }
+static bool faehrt(Szene sz) { return sz == RODELN || sz == DOWNHILL || sz == PUMPTRACK || sz == SEIFENKISTE || (sz >= EINRAD && sz != KARTE && sz != KLAVIER && sz != SAXOPHON); }
 static bool sucht = false;   // Schatzsuche: er läuft mit der Schatzkarte
 static bool zuFuss() { return fahrzeug == WANDERN || fahrzeug == SCHNEESCHUH || fahrzeug == RENNEN; }
 static float losAb() { return fahrzeug == WANDERN || fahrzeug == SCHNEESCHUH || fahrzeug == ABENTEUER ? 2 : (fahrzeug == EINRAD ? 3 : (fahrzeug == RENNEN ? 4 : 5)); }   // ab diesem Tempo sieht man ihn fahren oder gehen

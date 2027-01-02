@@ -152,9 +152,7 @@ inline void start(fs::FS& dateisystem, bool kurz = false) {
   intern::kurz = kurz;
   WebServer& s = FlitziWeb::intern::server;
   s.on("/lieder", HTTP_GET, [] {
-    String h = FlitziWeb::intern::seite("Unsere Lieder", false, intern::kurz ? KURZ : HTML);
-    h.replace("/*LIES*/", LIES);
-    FlitziWeb::intern::server.send(200, "text/html; charset=utf-8", h);
+    FlitziWeb::intern::sendeSeite("Unsere Lieder", false, intern::kurz ? KURZ : HTML, "/*LIES*/", LIES);
   });
   s.on("/lieder", HTTP_POST, speichern);
   s.on("/lieder.txt", HTTP_GET, [] {

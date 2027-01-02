@@ -1,11 +1,15 @@
-// FlitziAcht: den Magnetsensor einstellen. Wer Flitzi kippt, führt einen Punkt über eine liegende Acht, und die Linie füllt sich.
+// FlitziAcht: den Magnetsensor einstellen. Wer Flitzi dreht und kippt, schickt einen Ball über eine liegende Acht, und die Linie füllt sich.
 //
 // Der Magnetsensor lernt, was Flitzis eigene Teile ausmachen, wenn er das Erdmagnetfeld aus vielen Richtungen sieht.
-// Wohin Flitzi durch die Luft wandert, kann er nicht messen. Wie er gekippt ist und wie schnell er sich dreht, misst er genau.
-// Darum füllt sich nur, was wirklich gekippt wurde. Fertig ist es erst, wenn der Magnetsensor das selbst meldet.
+// Der Hersteller rät, den Sensor um alle drei Achsen weit hin und her zu drehen. Genau das passiert, wenn man eine Acht in die Luft malt.
+// Wohin Flitzi durch die Luft wandert, kann er nicht messen, wie er gerade liegt schon. Darum rollt der Ball immer auf der Linie,
+// so schnell, wie Flitzi sich dreht, und gleichmäßig. Nur wer weit genug schwenkt, kommt voran. Wie man ihn dabei hält, ist egal.
+// Fertig ist es nach einer ganzen Runde, wenn auch der Magnetsensor zufrieden ist. Der meldet das oft schon nach dem ersten Kippen.
+// Mehr Richtungen machen ihn genauer, und man sieht den Ball rollen. Braucht er länger, bleibt die Linie voll und der Ball rollt weiter.
 //
-//   acht.begleite(richtungBekannt, status, ms);   // in jedem Durchlauf: öffnet und schließt die Acht von selbst
-//   acht.fuehle(r, i, j, k, drehtempo, ms);   // Lage aus SH2_GAME_ROTATION_VECTOR, drehtempo in rad/s
+//   acht.starte(ms);                            // auf Wunsch neu einstellen, auch wenn die Richtung schon bekannt ist
+//   acht.begleite(eingestellt, ms);               // in jedem Durchlauf: öffnet und schließt die Acht von selbst und rollt den Ball
+//   acht.fuehle(r, i, j, k, ms);                  // Lage aus SH2_GAME_ROTATION_VECTOR
 //   if (acht.offen()) acht.zeichne(oled, mitte, ms);
 // Reines C++, läuft auch am Computer. Nach FlitziSpiel.h einbinden.
 #pragma once
@@ -14,66 +18,90 @@
 #include "FlitziSpiel.h"
 
 struct FlitziAcht {
-  enum Hinweis : uint8_t { FOLGE, LANGSAMER, FLACHER, NOCHMAL, GESCHAFFT };
-  static const int TEILE = 32;
-  static constexpr float BREIT = 0.60f, HOCH = 0.34f;        // Sinus der Kippwinkel: etwa 37 Grad zur Seite, 20 nach vorne
-  static constexpr float NAH = 0.16f;                        // so weit darf der Punkt neben der Linie sein, etwa 9 Grad
-  static constexpr float SCHNELL = 3.0f, STEHT = 0.12f;      // rad/s. Schneller als eine halbe Drehung je Sekunde: zu wenig Messungen
-  static constexpr float STEIL = 0.60f;                      // aufrecht ist 1, darunter über 53 Grad gekippt
-  static const int32_t ZEIGE = 900, JUBEL = 1500, KURZ = 1500;   // ms: Hinweis, „Geschafft!“, und so lange braucht der Sensor für seine erste Meldung
+  enum Hinweis : uint8_t { MALE, LANGSAMER, KIPPEN, WEITER, GESCHAFFT };
+  static const int TEILE = 32;                               // Punkte auf der Linie
+  static constexpr float RUNDE = 7.5f;                       // rad: so viel Drehen gehört zu einer Runde, etwa 430 Grad
+  static constexpr float FLOTT = TEILE / 3.0f;               // Teile je Sekunde: Eine Runde dauert mindestens drei Sekunden, sonst sieht man nichts
+  static constexpr float WEIT = 0.45f;                       // rad, etwa 26 Grad: So weit muss er zuletzt geschwenkt sein. Wackeln zählt nicht
+  static constexpr float SCHNELL = 5.0f, BEWEGT = 0.3f;      // rad/s im Mittel. Der Hersteller rät zu etwa einer halben Drehung je Sekunde
+  static const int MERKT = 16;                               // so viele Lagen merkt er sich, alle 100 ms eine
+  static const int32_t ZEIGE = 900, JUBEL = 1500, ZOEGERT = 2500, LUECKE = 300;   // ms: Hinweis, „Geschafft!“, nichts Neues, Sensor setzt aus
 
   void zu() { *this = FlitziAcht(); }
-  // status: So sicher ist sich der Magnetsensor, ab 2 ist er eingestellt
-  void begleite(bool bekannt, int status, uint32_t ms) {
-    if (!seit) { if (!bekannt) seit = ms | 1; return; }
+  void starte(uint32_t ms) { zu(); seit = neu = ms | 1; gewuenscht = true; }
+  void begleite(bool eingestellt, uint32_t ms) {
+    if (!seit) { if (!eingestellt) seit = neu = ms | 1; return; }
     if (fertig) { if ((int32_t)(ms - fertig) > JUBEL) zu(); return; }
-    if (!bekannt) return;
-    if (status < 2 || (int32_t)(ms - seit) < KURZ) { zu(); return; }   // das GPS war schneller, oder er war gar nicht verstellt
-    fertig = ms | 1; voll = 0xFFFFFFFFu;
+    rolle(ms);
+    if (eingestellt && voll()) { fertig = ms | 1; return; }
+    if (!gewuenscht && eingestellt && ball < 1) zu();        // noch gar nicht bewegt: Er war nie verstellt
   }
   bool offen() const { return seit; }
+  bool voll() const { return ball >= TEILE; }
+  bool aufWunsch() const { return gewuenscht; }
+  bool geschafft() const { return fertig; }
+  int prozent() const { return voll() ? 100 : (int)(ball * 100 / TEILE); }
+  uint32_t ruht(uint32_t ms) const { return ms - neu; }      // so lange wurde nicht mehr richtig geschwenkt
 
-  void fuehle(float r, float i, float j, float k, float drehtempo, uint32_t ms) {
-    x = 2 * (r * j - i * k); y = -2 * (j * k + r * i);       // rechte Kante tief: nach rechts, obere Kante tief: nach oben
+  // Auf dem Gerät gehen Messungen verloren, während er zeichnet. Darum zählt der Winkel seit der letzten, nicht ihre Anzahl
+  void fuehle(float r, float i, float j, float k, uint32_t ms) {
     if (!seit || fertig) return;
-    if (drehtempo > SCHNELL) { sage(LANGSAMER, ms); return; }
-    if (1 - 2 * (i * i + j * j) < STEIL) { sage(FLACHER, ms); return; }
-    if (drehtempo < STEHT) return;                           // wer stillhält, misst nichts Neues
-    for (int t = 0; t < TEILE; t++) if (hypotf(x - linieX(t), y - linieY(t)) < NAH && beste(t)) voll |= 1u << t;
-    if (voll == 0xFFFFFFFFu) { voll = 0; sage(NOCHMAL, ms); }
+    const Lage jetzt = {r, i, j, k};
+    const int32_t her = ms - gemessen;
+    if (gemessen && her < 5) return;                         // zu dicht, um daraus ein Tempo zu rechnen
+    if (gemessen && her < LUECKE) tempo += (winkel(jetzt, letzte) * 1000 / her - tempo) * (her > 250 ? 1 : her / 250.0f);
+    letzte = jetzt; gemessen = ms | 1;
+    if (!gemerkt || (int32_t)(ms - notiert) >= 100) { lagen[gemerkt++ % MERKT] = jetzt; notiert = ms; }
+    if (tempo > BEWEGT) bewegt = ms | 1;
+    if (tempo > SCHNELL) zuSchnell = ms | 1;                 // zu wenig Messungen, das zählt nicht
+    schwenkt = tempo > BEWEGT && tempo <= SCHNELL && geschwenkt(jetzt);
+    if (schwenkt) neu = ms | 1;
   }
 
-  Hinweis hinweis(uint32_t ms) const { return fertig ? GESCHAFFT : gesagt && (int32_t)(ms - gesagt) < ZEIGE ? sagt : FOLGE; }
-  int teile() const { int n = 0; for (int t = 0; t < TEILE; t++) n += voll >> t & 1; return n; }
+  Hinweis hinweis(uint32_t ms) const {
+    if (fertig) return GESCHAFFT;
+    if (zuSchnell && (int32_t)(ms - zuSchnell) < ZEIGE) return LANGSAMER;
+    if (bewegt && (int32_t)(ms - bewegt) < ZEIGE && (int32_t)(ms - neu) > ZOEGERT) return KIPPEN;
+    return voll() ? WEITER : MALE;
+  }
+  float gerollt() const { return ball; }                     // in Teilen, 32 sind eine Runde
 
   template <class D> void zeichne(D& d, int m, uint32_t ms) const {
-    static const char* const TEXT[] = {"Kipp mich!", "Langsamer!", "Flacher!", "Noch eine!", "Geschafft!"};
-    auto px = [&](float wert) { return m + (int)lroundf(wert / BREIT * 29); };
-    auto py = [&](float wert) { return 30 - (int)lroundf(wert / HOCH * 10); };
-    for (int t = 0; t < TEILE; t++) {
-      if (!(voll >> t & 1)) { d.drawPixel(px(linieX(t)), py(linieY(t))); continue; }
-      for (float s = t - 0.5f; s <= t + 0.5f; s += 0.25f) d.drawDisc(px(linieX(s)), py(linieY(s)), 1);
-    }
-    if (!fertig) {
-      auto halt = [](float w, float g) { return w > g ? g : w < -g ? -g : w; };
-      const int kx = px(halt(x, BREIT * 1.15f)), ky = py(halt(y, HOCH * 1.35f));
-      d.setDrawColor(0); d.drawDisc(kx, ky, 5); d.setDrawColor(1); d.drawDisc(kx, ky, 3);
-    }
+    static const char* const TEXT[] = {"Mal eine 8!", "Langsamer!", "Mehr kippen!", "Weiter so!", "Geschafft!"};
+    auto px = [&](float t) { return m + (int)lroundf(sinf(t * 6.2831853f / TEILE) * 29); };
+    auto py = [&](float t) { return 30 - (int)lroundf(sinf(t * 12.566371f / TEILE) * 10); };
+    const float bis = fertig || ball > TEILE ? TEILE : ball;
+    for (int t = 0; t < TEILE; t++) d.drawPixel(px(t), py(t));
+    for (float t = 0; t <= bis; t += 0.25f) d.drawDisc(px(t), py(t), 1);
+    if (!fertig) { d.setDrawColor(0); d.drawDisc(px(ball), py(ball), 5); d.setDrawColor(1); d.drawDisc(px(ball), py(ball), 3); }
     d.setFont(u8g2_font_helvB08_tf); FlitziSpiel::mitte(d, m, 53, TEXT[hinweis(ms)]);
   }
 
-  static float linieX(float t) { return BREIT * sinf(t * 6.2831853f / TEILE); }
-  static float linieY(float t) { return HOCH * sinf(t * 12.566371f / TEILE); }
-
  private:
-  // Nur das nächste Stück der Linie füllt sich, in der Mitte kreuzen sich zwei
-  bool beste(int t) const {
-    const float hier = hypotf(x - linieX(t), y - linieY(t));
-    return hier <= hypotf(x - linieX(t + 1), y - linieY(t + 1)) && hier <= hypotf(x - linieX(t - 1), y - linieY(t - 1));
+  struct Lage { float r, i, j, k; };
+  static float winkel(const Lage& a, const Lage& b) {
+    const float gleich = fabsf(a.r * b.r + a.i * b.i + a.j * b.j + a.k * b.k);
+    return 2 * acosf(gleich > 1 ? 1 : gleich);
   }
-  void sage(Hinweis h, uint32_t ms) { sagt = h; gesagt = ms | 1; }
+  bool geschwenkt(const Lage& l) const {
+    for (int n = 0; n < gemerkt && n < MERKT; n++) if (winkel(l, lagen[n]) > WEIT) return true;
+    return false;
+  }
+  // Der Ball wird weich schneller und langsamer, bei jedem Bild ein Stück
+  void rolle(uint32_t ms) {
+    const int32_t her = zuletzt ? ms - zuletzt : 0;
+    if (zuletzt && her <= 0) return;
+    zuletzt = ms | 1;
+    const float s = (her > 100 ? 100 : her) / 1000.0f;
+    float ziel = schwenkt && (int32_t)(ms - gemessen) < LUECKE ? tempo / RUNDE * TEILE : 0;
+    if (ziel > FLOTT) ziel = FLOTT;
+    schwung += (ziel - schwung) * s * 6;
+    ball += schwung * s;
+  }
 
-  uint32_t voll = 0, gesagt = 0, seit = 0, fertig = 0;
-  Hinweis sagt = FOLGE;
-  float x = 0, y = 0;                                        // Punkt auf der Acht, Sinus der Kippwinkel
+  Lage letzte = {}, lagen[MERKT] = {};
+  int gemerkt = 0;
+  bool gewuenscht = false, schwenkt = false;
+  float tempo = 0, schwung = 0, ball = 0;                    // rad/s, Teile je Sekunde, und wo der Ball gerade ist
+  uint32_t seit = 0, fertig = 0, neu = 0, bewegt = 0, zuSchnell = 0, gemessen = 0, notiert = 0, zuletzt = 0;
 };

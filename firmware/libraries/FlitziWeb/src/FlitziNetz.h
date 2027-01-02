@@ -87,6 +87,7 @@ static volatile int ortBreite = 9999, ortLaenge = 9999;   // letzter GPS-Ort in 
 static volatile int himmel = -1, grad = 0;
 static FlitziWetter::Verlauf verlaeufe[2];             // zwei, damit die Aufgabe den einen füllt, während der andere gezeichnet wird
 static volatile int verlaufNr = 0;
+static uint32_t gemerktAb = 0;                         // die Vorhersage in der Ablage beginnt mit dieser Stunde
 static volatile unsigned long wetterSeit = 0, wetterAb = 20000;   // seit wann das Wetter gilt, ab wann er wieder fragen darf
 static unsigned long wetterPause = 10 * MINUTE;
 static volatile FlitziWetter::Weg wetterWeg = FlitziWetter::KEINER;   // wo er beim Wetterholen gerade ist, für das Display
@@ -313,6 +314,24 @@ inline bool ortDa() { return ortBreite != 9999; }
 inline String zehntel(int w) { return String(w / 10.0f, 1); }
 
 // Wetter und Uhrzeit. Ohne Ort oder ohne euer Ja fragt er nur nach der Uhrzeit.
+// Die Vorhersage übersteht einen Neustart: Unterwegs gibt es kein WLAN, um sie neu zu holen.
+// Abgelegt wird nur, wenn sie mit einer neuen Stunde beginnt, das schont den Speicher.
+inline void merkeVerlauf(const FlitziWetter::Verlauf& v) {
+  if (!v.n || v.ab == gemerktAb) return;
+  if (ablage.putBytes("verlauf", &v, sizeof v) == sizeof v) gemerktAb = v.ab;
+}
+inline void ladeVerlauf() {
+  FlitziWetter::Verlauf& v = verlaeufe[verlaufNr];
+  bool gut = ablage.getBytesLength("verlauf") == sizeof v && ablage.getBytes("verlauf", &v, sizeof v) == sizeof v
+             && v.n >= 7 && v.n <= FlitziWetter::STUNDEN;
+  if (gut) gemerktAb = v.ab; else v = FlitziWetter::Verlauf();
+}
+inline void vergissVerlauf() {
+  if (ablage.isKey("verlauf")) ablage.remove("verlauf");
+  gemerktAb = 0;
+}
+inline bool wetterFrisch() { return wetterAn && wetterSeit && millis() - wetterSeit < 240 * MINUTE; }
+
 inline bool holeWetter(Leitung& l) {
   bool mit = wetterAn && ortDa();
   int code = l.wetter(mit ? "{\"lat\":" + zehntel(ortBreite) + ",\"lon\":" + zehntel(ortLaenge) + "}" : String("{}"));
@@ -323,6 +342,7 @@ inline bool holeWetter(Leitung& l) {
     int nr = 1 - verlaufNr;
     FlitziWetter::lies(verlaeufe[nr], feld(l.antwort, "ab").c_str(), feld(l.antwort, "grade").c_str(), feld(l.antwort, "bilder").c_str(), feld(l.antwort, "druck").c_str());
     verlaufNr = nr;                                    // ein alter Server schickt keinen Verlauf, dann ist n = 0
+    merkeVerlauf(verlaeufe[nr]);
   }
   return mit ? gut : code > 0;
 }
@@ -343,7 +363,7 @@ inline void mache(Auftrag t) {
     return;
   }
   if (t.art == "wetterAus") {
-    wetterAn = false; ablage.putBool("wetter", false); himmel = -1; wetterSeit = 0;
+    wetterAn = false; ablage.putBool("wetter", false); himmel = -1; wetterSeit = 0; vergissVerlauf();
     return sagen("Ausgeschaltet. Flitzi zeigt nur noch Uhrzeit und Datum.");
   }
   if (t.art == "wetterAn") { wetterAn = true; ablage.putBool("wetter", true); }
@@ -617,7 +637,7 @@ inline void sucheSeite() {                             // Namen der WLANs in der
     int n = WiFi.scanNetworks();
     for (int i = 0; i < n && i < 15; i++) {
       String w = FlitziWeb::intern::json(WiFi.SSID(i));
-      if (w.length() > 2 && s.indexOf(w) < 0 && WiFi.SSID(i) != FLITZI_WLAN_NAME) { if (s.length() > 1) s += ","; s += w; }
+      if (w.length() > 2 && s.indexOf(w) < 0 && !WiFi.SSID(i).startsWith(FLITZI_WLAN_NAME)) { if (s.length() > 1) s += ","; s += w; }
     }
     WiFi.scanDelete();
     if (!arbeitet && WiFi.status() != WL_CONNECTED) WiFi.mode(WIFI_AP);
@@ -661,6 +681,7 @@ inline void start(fs::FS& dateisystem, const char* pfad) {
   daheim = ablage.getBool("daheim", false);
   wlan2 = ablage.getString("wlan2", ""); wlan2Pw = ablage.getString("wlan2pw", "");
   wetterAn = ablage.getBool("wetter", false);
+  if (wetterAn) ladeVerlauf();
   ortBreite = ablage.getInt("breite", 9999); ortLaenge = ablage.getInt("laenge", 9999);
   if (!ortDa()) ausLogbuch();
   WebServer& s = FlitziWeb::intern::server;
@@ -669,8 +690,8 @@ inline void start(fs::FS& dateisystem, const char* pfad) {
   s.addMiddleware(wache);
   s.on("/update", HTTP_POST, [] { FlitziWeb::intern::server.send(403, "text/plain; charset=utf-8", "Das geht nur in Flitzis eigenem WLAN. Verbindet das Handy mit „Flitzi“."); }, [] {}).setFilter(vonDaheim);
   FlitziFahrten::seiten();
-  s.on("/netz", HTTP_GET, [] { FlitziWeb::intern::server.send(200, "text/html; charset=utf-8", FlitziWeb::intern::seite("Internet verbinden", false, NETZ_HTML)); });
-  s.on("/netz/fahrten", HTTP_GET, [] { FlitziWeb::intern::server.send(200, "text/html; charset=utf-8", FlitziWeb::intern::seite("Fahrten auf flitzi.fun", false, NETZ_HTML)); });
+  s.on("/netz", HTTP_GET, [] { FlitziWeb::intern::sendeSeite("Internet verbinden", false, NETZ_HTML); });
+  s.on("/netz/fahrten", HTTP_GET, [] { FlitziWeb::intern::sendeSeite("Fahrten auf flitzi.fun", false, NETZ_HTML); });
   s.on("/netz/stand", HTTP_GET, [] { FlitziWeb::intern::server.sendHeader("Cache-Control", "no-store"); FlitziWeb::intern::server.send(200, "application/json", stand()); });
   s.on("/netz/tun", HTTP_POST, tunSeite);
   s.on("/netz/suche", HTTP_GET, sucheSeite);
@@ -690,19 +711,24 @@ inline void ort(float breite, float laenge) { intern::merkeOrt(breite, laenge); 
 // Uhrzeit aus dem Internet (UTC), einmal nach jeder Antwort, sonst 0. ms: wann sie ankam
 inline uint32_t zeit(uint32_t& ms) { uint32_t z = intern::zeitNeu; ms = intern::zeitMs; intern::zeitNeu = 0; return z; }
 inline void zeitBekannt() { intern::zeitDa = true; }   // das GPS weiß sie schon
-// Das Wetter, solange es nicht älter als 4 Stunden ist
-inline FlitziStartbild::Wetter wetter() {
-  bool gilt = intern::wetterAn && intern::wetterSeit && millis() - intern::wetterSeit < 240 * intern::MINUTE;
-  return {gilt ? (int)intern::himmel : (int)FlitziStartbild::KEINS, intern::grad};
+// Das Wetter: bis 4 Stunden nach dem Holen das geholte, danach die Vorhersage für diese Stunde, solange sie reicht.
+// utc: die Uhrzeit, 0 heißt unbekannt. So bleibt es auch ohne WLAN und nach einem Neustart zu sehen.
+inline FlitziStartbild::Wetter wetter(uint32_t utc) {
+  if (intern::wetterFrisch()) return {(int)intern::himmel, (int)intern::grad};
+  const FlitziWetter::Verlauf& v = intern::verlaeufe[intern::verlaufNr];
+  const uint32_t stunde = utc >= v.ab ? (utc - v.ab) / 3600 : v.n;
+  if (!intern::wetterAn || !utc || stunde >= (uint32_t)v.n) return {(int)FlitziStartbild::KEINS, 0};
+  return {(int)v.bild[stunde], (int)v.grad[stunde]};
 }
-// Für die Aktivität „Wetter“: die nächsten Stunden, n = 0 heißt keine. Fehlt das Wetter, fragt er bald nach.
+// Für die Aktivität „Wetter“: die nächsten Stunden, n = 0 heißt keine. Ob sie noch reichen, sagt FlitziWetter::fehlt.
 inline const FlitziWetter::Verlauf& verlauf() {
   static const FlitziWetter::Verlauf keiner = {};
-  return wetter().himmel == FlitziStartbild::KEINS ? keiner : intern::verlaeufe[intern::verlaufNr];
+  return intern::wetterAn ? intern::verlaeufe[intern::verlaufNr] : keiner;
 }
+// Ist das Wetter nicht mehr frisch, fragt er bald nach.
 inline void wetterBald() {
   static unsigned long zuletzt = 0;
-  if (wetter().himmel != FlitziStartbild::KEINS || (zuletzt && millis() - zuletzt < 2 * intern::MINUTE)) return;
+  if (intern::wetterFrisch() || (zuletzt && millis() - zuletzt < 2 * intern::MINUTE)) return;
   zuletzt = millis() | 1; intern::wetterAb = millis(); intern::wetterPause = 10 * intern::MINUTE;
 }
 // Was zeigt das Display beim Wetterholen? Solange ein Handy in Flitzis WLAN ist, fragt er nicht, es flöge sonst raus.

@@ -1,7 +1,7 @@
 // Zeichnet Arme und Hände, am Schlagzeug mit Stöcken. Kommt nach dem Kopf, damit die Hände davor liegen.
 // Gehört zu FlitziGesicht.h. Dort steht, wie man es benutzt.
 #pragma once
-#include "GesichtKoerper.h"
+#include "GesichtSaxophon.h"
 
 namespace FlitziGesicht {
 namespace intern {
@@ -51,6 +51,13 @@ template <class D> static void arme(D& d, uint32_t ms, float tx, float ty, float
         ex = (sx + hx) / 2 + seite * 3 * u; ey = (sy + hy) / 2 + 1 * u;
         break;
       }
+      case SAXOPHON: {                                        // eine Hand oben, eine unten, abwechselnd drücken sie Klappen
+        const float p = ms < saxAb ? 0 : (ms - saxAb) / (float)saxLied->schritt, druck = klemm(sinf(p * 3.1416f + (seite > 0 ? 3.1416f : 0)), 0, 1);
+        const float a = seite < 0 ? 10.5f : 13, b = seite < 0 ? 9 : 19;
+        hx = saxPunktX(a - druck, b, u); hy = saxPunktY(a - druck, b, u);
+        ex = (sx + hx) / 2 + (seite < 0 ? -1 : 2) * u; ey = (sy + hy) / 2 + 3 * u;
+        break;
+      }
       default: break;
     }
     if (pose == KARTE) {                                     // hält die Schatzkarte vor sich, die Arme sind dahinter
@@ -74,7 +81,7 @@ template <class D> static void arme(D& d, uint32_t ms, float tx, float ty, float
       linie(d, hx, hy, px, py);
       d.drawDisc(rund(px), rund(py), u > 1.4f ? 2 : 1);
     }
-    if (pose == KLAVIER) { d.setDrawColor(0); d.drawDisc(rund(hx), rund(hy), rund(1.6f * u) + 1); d.setDrawColor(1); }   // schwarzer Rand, sonst verschwindet die Hand in den Tasten
+    if (pose == KLAVIER || pose == SAXOPHON) { d.setDrawColor(0); d.drawDisc(rund(hx), rund(hy), rund(1.6f * u) + 1); d.setDrawColor(1); }   // schwarzer Rand, sonst verschwindet die Hand in den Tasten
     d.drawDisc(rund(hx), rund(hy), rund(1.6f * u));
   }
 }

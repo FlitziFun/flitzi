@@ -23,7 +23,7 @@ const char* LOGBUCH = "/fahrten.txt";
 bool speicherOk = false, unterwegs = false;
 int fahrtenAnzahl = 0, buckelSekunde = 0, schritteSekunde = 0;
 float stossSekunde = 0;                             // stärkster Stoß in dieser Sekunde, m/s²
-bool ausDerPause = false, nachPause = false;        // jemand hat Pause gedrückt; der nächste Punkt ist der erste danach
+bool ausDerPause = false;                           // jemand hat Pause gedrückt, es ist keine Rast
 unsigned long fahrtStart = 0, letzterPunkt = 0, sprungSekunde = 0;
 FlitziStart::Fahrt start;                           // Start und Pause mit dem Startknopf, Ende mit dem Stoppknopf
 unsigned long haltAb = 0, frageAb = 0;              // haltAb: seit wann die Fahrtuhr steht, 0: läuft. frageAb: „Wirklich beenden?“

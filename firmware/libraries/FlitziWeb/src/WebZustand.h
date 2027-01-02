@@ -55,7 +55,7 @@ static String wahlFrage, wahlTexte;      // Auswahl auf der Startseite, Texte mi
 static volatile int wahlNr = 0;
 static volatile bool wahlGetippt = false;    // am Handy angetippt, auch wenn es dasselbe Bild war
 static bool wahlBilder = true;
-static volatile uint32_t lieb = 0;       // Lieblinge, ein Bit pro Text. 0: gibt es hier nicht, dann stehen immer alle da
+static uint64_t lieb = 0;                // Lieblinge, ein Bit pro Text. 0: gibt es hier nicht, dann stehen immer alle da
 static volatile bool liebNeu = false;
 static fs::FS* fahrtenFs = nullptr;      // Fahrten-Logbuch, siehe fahrten()
 static String fahrtenPfad;
@@ -96,6 +96,7 @@ static volatile unsigned long knopfAb = 0, erlaubtAb = 0;
 static const char* const KEIN_KNOPF = "Niemand hat den Startknopf gedrückt. Es ist nichts passiert.";
 static String updateFehler;
 static String satText;                       // Satelliten für die Werkstatt, siehe satelliten()
+static volatile bool kompassGut = false;             // der Magnetsensor ist eingestellt
 static volatile int forschAn = -1, forschTeam = 0, forschNr = -1, forschOhne = 0, forschWert = 0;    // Forscher-Werkzeuge, siehe forschen(). -1: gibt es hier nicht
 static volatile int teamWunsch = -1, werkzeugWunsch = -1, ohneWunsch = -1, empfaengerWunsch = -1, drehWunsch = 0;
 static volatile int empfaengerCode = 0;      // dorthin gehen die Messwerte, 0: nirgendwohin

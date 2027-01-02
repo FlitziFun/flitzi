@@ -30,7 +30,8 @@
 //   schatzkarte  bei der Schatzsuche, einstellen mit aktivitaet(KARTE)
 //   laufen       nur auf Wunsch mit spiele(LAUFEN, ...)
 //   Schlagzeug   zwischendurch übt er, und bei einem neuen Rekord gibt es ein Solo mit Becken
-//   Klavier      wechselt sich zwischendurch mit dem Schlagzeug ab: ein kurzes Kinderlied. Nur mit mitKlavier(true)
+//   Klavier      wechselt sich zwischendurch mit dem Schlagzeug ab: ein kurzes Kinderlied. Nur mit mitMusik(true)
+//   Saxophon     genauso, mit zwei alten Liedern
 //
 // Kurve, Bremsen, Sprung und alles andere holen die Kamera sofort wieder ans Gesicht.
 //
@@ -64,6 +65,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include "FlitziAmKlavier.h"
+#include "FlitziAmSaxophon.h"
 
 #ifndef U8G2_DRAW_LOWER_LEFT   // sonst aus U8g2lib.h
 #define U8G2_DRAW_UPPER_RIGHT 0x01
@@ -130,8 +132,11 @@ inline void aktivitaet(Szene fahrzeug) { intern::sucht = fahrzeug == KARTE; if (
 // 0 = nichts, 1 = linke Trommel, 2 = rechte Trommel, 3 = Becken. Damit kann der Sketch den Ton dazu spielen.
 inline int treffer() { int tr = intern::trefferNeu; intern::trefferNeu = 0; return tr; }
 
-// Darf er zwischendurch auch Klavier spielen? Nur einschalten, wenn der Sketch die Töne aus tasten() auch spielt.
-inline void mitKlavier(bool an) { intern::kannKlavier = an; }
+// Am Saxophon: Beginnt ein neuer Ton? Midi-Nummer und wie lange er dauert (ms).
+inline bool blaest(int& midi, int& ms) { midi = intern::saxTon; ms = intern::saxDauer; intern::saxTon = 0; return midi; }
+
+// Darf er zwischendurch auch Klavier und Saxophon spielen? Nur einschalten, wenn der Sketch die Töne aus tasten() und blaest() auch spielt.
+inline void mitMusik(bool an) { intern::kannMusik = an; }
 
 // Am Klavier: Hat Flitzi seit dem letzten Aufruf neue Tasten gedrückt? Midi-Nummern für den Ton, 0 = diese Hand nicht.
 inline bool tasten(int& rechts, int& links) {
@@ -144,6 +149,7 @@ inline bool tasten(int& rechts, int& links) {
 inline void spiele(Szene sz, uint32_t ms) {
   intern::szene = sz; intern::szeneBis = intern::letzte + ms; intern::ersteSzene = false;
   if (sz == KLAVIER) intern::ansKlavier(intern::letzte, intern::kinderlied());
+  if (sz == SAXOPHON) intern::ansSaxophon(intern::letzte);
 }
 
 // So lange muss Flitzi ganz still liegen, bis er einschläft (Millisekunden).
@@ -192,6 +198,7 @@ template <class D> void zeichne(D& d, uint32_t ms) {
   Lage l = {};
   float txZ = 32, tyZ = 31;                 // Rumpf im herausgezoomten Bild: Mitte oben
   if (unterwegs) { l = lage(); txZ = l.tx; tyZ = l.ty; }
+  if (pose == SAXOPHON) txZ = 23;           // steht weiter links, das Saxophon braucht Platz
 
   float nah = s * (frei ? 0.82f : 1);       // steht unten etwas, rückt das nahe Gesicht darüber zusammen
   float sk = nah * (1 - z) + 0.5f * eng * (0.7f + 0.3f * s) * z;
@@ -228,6 +235,14 @@ template <class D> void zeichne(D& d, uint32_t ms) {
     }
   }
 
+  // Saxophon: jeden neuen Ton einmal melden
+  if (intern::szene == SAXOPHON && ms >= saxAb) {
+    const int i = (ms - saxAb) / saxLied->schritt;
+    const FlitziAmSaxophon::Ton ton = FlitziAmSaxophon::ton(*saxLied, i);
+    if (i != saxAlt && ton.midi && !ton.seit) { saxTon = ton.midi; saxDauer = ton.lang * saxLied->schritt; }
+    saxAlt = i;
+  }
+
   d.setClipWindow(0, 0, 66, 64 - frei);
   hals(d, cx, cy + hh, sk, tx, ty);
   if (z > 0.1f) {
@@ -251,6 +266,7 @@ template <class D> void zeichne(D& d, uint32_t ms) {
   helm(d, cx, cy - hh, hw, sk);
 
   gesicht(d, ms, cx, cy, sk);
+  if (z > 0.2f && pose == SAXOPHON) saxophon(d, ms, cx, cy, sk, ty0, u);
   if (z > 0.2f && !unterwegs) arme(d, ms, tx, ty, u);
   if (intern::stimmung == MUEDE || intern::stimmung == SCHLAEFT) zzz(d, ms, cx, cy, intern::stimmung == SCHLAEFT);
   d.setMaxClipWindow();

@@ -6,7 +6,7 @@ void fahrtBeginn(bool suche) {
   if (!logbuchGroesse) puffer = "FLITZI-FAHRTEN 1\n";
   puffer += "F," + String(gpsZeit()) + "," + String(womit) + "\n";
   if (suche) puffer += "Z," + String(FlitziSchatz::ortLat(), 6) + "," + String(FlitziSchatz::ortLon(), 6) + "\n";   // wo der Schatz liegt
-  unterwegs = true; fahrtStart = letzterPunkt = millis(); haltAb = 0; aufgeschrieben = nachPause = false;
+  unterwegs = true; fahrtStart = letzterPunkt = millis(); haltAb = 0; aufgeschrieben = false;
   buckelSekunde = 0; stossSekunde = 0; sprungSekunde = 0; schritteSekunde = 0; schritte = 0;
   if (!suche) { top = 0; buckel = 0; }
   fahrt = FlitziAbzeichen::Fahrt(); fahrt.art = womit;
@@ -15,6 +15,10 @@ void fahrtBeginn(bool suche) {
   neigung.gerade(); schraegSekunde = 0;
   fahrtenAnzahl++;                                  // in die Datei kommt sie erst nach 10 Sekunden
 }
+
+// Ein Punkt ohne Ort und ohne Stoß: Daran erkennt das Logbuch die Pause (lesen.js). Er kommt sofort beim Weiterfahren,
+// dann zählt der Weg schon ab dem nächsten Punkt. Beim Wandern gingen sonst die ersten Schritte verloren.
+void pauseAufschreiben() { puffer += "P," + String((millis() - fahrtStart) / 1000) + ",,," + String(v, 1) + ",0,0,0\n"; }
 
 bool weitWeg() {                                    // mehr als 300 m weg von der Stelle, an der er angehalten hat: Dazwischen ist er mitgefahren
   return womit != TRAMPOLIN && haltLat && FlitziSinne::ortBekannt(gps) && TinyGPSPlus::distanceBetween(gps.location.lat(), gps.location.lng(), haltLat, haltLon) > 300;
@@ -53,7 +57,7 @@ void fahrtTut(FlitziStart::Ereignis e) {
     case FlitziStart::WEITER: {
       unsigned long d = millis() - haltAb;          // die Pause aus der Fahrtuhr nehmen
       fahrtStart += d; letzterPunkt += d; haltAb = 0;
-      if (ausDerPause) { nachPause = true; mess.pause(); fahrt.pause(); }   // nach einer Rast nicht: Da ist er schon unterwegs
+      if (ausDerPause) { pauseAufschreiben(); mess.pause(); fahrt.pause(); }   // nach einer Rast nicht: Da ist er schon unterwegs
       zeige(FlitziZeichen::START, "Weiter!");
       buckelSekunde = 0; stossSekunde = 0; sprungSekunde = 0; schritteSekunde = 0;
       FlitziStimme::sage(FlitziStimme::JA);

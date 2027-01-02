@@ -15,8 +15,9 @@ inline void vomWerkzeug(bool dran) {
   const bool fertig = FlitziForschen::neuesErgebnis();
   if (!fertig && (!dran || FlitziForschen::schritt() != FlitziForschen::MISST)) return;
   const Was was = (Was)FlitziForschen::werkzeug();           // dieselben Nummern
+  if (was == SCHALL && !fertig) return;                      // dazwischen gibt es nichts zu zeigen
   const int n = FlitziForschen::werte(w, millis());
-  if (!n || (was == STOPPUHR && !w[0])) return;              // hat noch gar nicht geschaukelt
+  if (!n || (was == SCHAUKELUHR && !w[0])) return;              // hat noch gar nicht geschaukelt
   if (fertig) ergebnis(was, FlitziForschen::team(), w, n);
   else zeige(was, FlitziForschen::team(), w, n);
 }

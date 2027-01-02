@@ -49,6 +49,21 @@
 
 namespace FlitziWeb {
 
+// Im Klassen-Modus heißt Flitzis WLAN nach dem Team, zum Beispiel „Flitzi Team 3“: In einer Klasse funken viele Flitzis,
+// und jedes Handy soll seinen finden. Zu Hause bleibt es bei „Flitzi“. Das Passwort ist immer dasselbe.
+inline String wlanName(int team) { return team > 0 ? String(FLITZI_WLAN_NAME " Team ") + team : String(FLITZI_WLAN_NAME); }
+namespace intern { static int wlanTeam = 0; }         // nach welchem Team das WLAN gerade heißt, 0: „Flitzi“
+// Oft aufrufen. Ist noch ein Handy da, wartet er zwei Sekunden: Es soll die Antwort auf sein Antippen noch bekommen.
+inline void wlanNach(int team) {
+  static int soll = 0;
+  static unsigned long seit = 0;
+  team = team > 0 ? team : 0;
+  if (team != soll) { soll = team; seit = millis(); }
+  if (soll == intern::wlanTeam || (WiFi.softAPgetStationNum() && millis() - seit < 2000)) return;
+  WiFi.softAP(wlanName(soll).c_str(), FLITZI_WLAN_PASSWORT);
+  intern::wlanTeam = soll;
+}
+
 // Mission 9: die Handy-Seite vom Tacho, aber ohne Internet, Freunde und Online-Update. Vor start() aufrufen.
 inline void einfach() { intern::einfacheSeite = true; }
 
@@ -64,9 +79,9 @@ inline void start(int nr, const char* titel) {
   WiFi.mode(WIFI_AP);
   WiFi.softAP(FLITZI_WLAN_NAME, FLITZI_WLAN_PASSWORT);
 
-  server.on("/", HTTP_GET, [] { seiteOffen = true; server.send(200, "text/html; charset=utf-8", seite("Flitzi", true, START_HTML)); });
-  server.on("/update", HTTP_GET, [] { server.send(200, "text/html; charset=utf-8", seite(missionNr < 9 ? "Flitzis Werkstatt" : "Neue Firmware", false, WERKSTATT_HTML)); });
-  server.on("/satelliten", HTTP_GET, [] { server.send(200, "text/html; charset=utf-8", seite("Satelliten und Empfang", false, WERKSTATT_HTML)); });
+  server.on("/", HTTP_GET, [] { seiteOffen = true; sendeSeite("Flitzi", true, START_HTML); });
+  server.on("/update", HTTP_GET, [] { sendeSeite(missionNr < 9 ? "Flitzis Werkstatt" : "Neue Firmware", false, WERKSTATT_HTML); });
+  server.on("/satelliten", HTTP_GET, [] { sendeSeite("Satelliten und Empfang", false, WERKSTATT_HTML); });
   server.on("/update", HTTP_POST, hochladenFertig, hochladenStueck);
   server.on("/knopf", HTTP_POST, knopfFragen);
   server.on("/knopf", HTTP_GET, [] { server.send(200, "text/plain", erlaubtArt ? "ja" : knopfWartet() ? "wartet" : "nein"); });
@@ -169,9 +184,11 @@ inline void start(int nr, const char* titel) {
   server.on("/liebling", HTTP_POST, [] {      // Stern an oder aus. Einer muss bleiben, sonst gibt es am Gerät nichts zu blättern
     int nr = server.arg("nr").toInt();
     if (!lieb || nr < 0 || nr >= wahlAnzahl()) { server.send(400); return; }
-    uint32_t neu = server.arg("an") == "1" ? lieb | 1UL << nr : lieb & ~(1UL << nr);
+    uint64_t neu = server.arg("an") == "1" ? lieb | 1ULL << nr : lieb & ~(1ULL << nr);
     if (!neu) { server.send(409, "text/plain; charset=utf-8", "Einer muss bleiben."); return; }
+    xSemaphoreTake(sperre, portMAX_DELAY);    // 64 Bits schreibt er in zwei Schritten, loop() soll nie nur die Hälfte sehen
     lieb = neu; liebNeu = true;
+    xSemaphoreGive(sperre);
     server.send(204);
   });
   server.on("/suchen", HTTP_POST, [] {        // piepsen und brummen macht der Sketch, siehe gesucht()
@@ -210,7 +227,7 @@ inline String qrText(const char* t) {                    // \ ; , : " brauchen i
 // Zeigt beim Einschalten QR-Codes: erst fürs WLAN, dann für die Startseite. Am Ende von setup() aufrufen.
 // Ein Druck auf BOOT oder auf den angegebenen Knopf überspringt sie:  FlitziWeb::qrCode(oled, D3);
 template <class OLED> void qrCode(OLED& oled, int knopf = 0) {
-  String wlan = "WIFI:T:WPA;S:" + qrText(FLITZI_WLAN_NAME) + ";P:" + qrText(FLITZI_WLAN_PASSWORT) + ";;";
+  String wlan = "WIFI:T:WPA;S:" + qrText(wlanName(intern::wlanTeam).c_str()) + ";P:" + qrText(FLITZI_WLAN_PASSWORT) + ";;";
   FlitziQr::begruesse(oled, knopf, wlan.c_str(), "http://192.168.4.1/",
                       [] { return WiFi.softAPgetStationNum() > 0; }, [] { return (bool)intern::seiteOffen; });
 }
@@ -310,6 +327,7 @@ inline bool neuesAllein(int& art, int& an) {
 inline bool neuerSitz(int& an) { if (intern::sitzWunsch < 0) return false; an = intern::sitzWunsch; intern::sitzWunsch = -1; return true; }
 // Forscher-Werkzeuge. an: Sie sind gewählt, team: 0 zu Hause, sonst Klassen-Modus, nr: das Werkzeug, -1: noch keins, ohne: ein Bit je Werkzeug ohne Flitzi, wert: Hertz oder Schlüssel
 inline void forschen(bool an, int team, int nr, int ohne, int wert) { intern::forschWert = wert; intern::forschTeam = team; intern::forschNr = nr; intern::forschOhne = ohne; intern::forschAn = an; }
+inline void kompass(bool eingestellt) { intern::kompassGut = eingestellt; }   // steht unter „Einstellen“ bei „Kompass einrichten“
 inline bool wunschDa(volatile int& wunsch, int& wert) { if (wunsch < 0) return false; wert = wunsch; wunsch = -1; return true; }
 inline bool neueKlasse(int& team) { return wunschDa(intern::teamWunsch, team); }
 inline bool neuesWerkzeug(int& nr) { return wunschDa(intern::werkzeugWunsch, nr); }
@@ -396,8 +414,19 @@ inline void abzeichen(uint64_t hat) { intern::abzeichenHat = hat; intern::abzeic
 inline int gewaehlt() { return intern::wahlNr; }
 inline bool getippt() { bool war = intern::wahlGetippt; intern::wahlGetippt = false; return war; }
 // Lieblinge: Nur die stehen gleich da, der Rest hinter „Alle zeigen“. Ein Bit pro Text, nie 0. neueLieblinge(): true, wenn jemand sie geändert hat.
-inline void lieblinge(uint32_t bits) { intern::lieb = bits; }
-inline bool neueLieblinge(uint32_t& bits) { if (!intern::liebNeu) return false; intern::liebNeu = false; bits = intern::lieb; return true; }
+inline void lieblinge(uint64_t bits) {
+  if (!intern::sperre) return;
+  xSemaphoreTake(intern::sperre, portMAX_DELAY);
+  intern::lieb = bits;
+  xSemaphoreGive(intern::sperre);
+}
+inline bool neueLieblinge(uint64_t& bits) {
+  if (!intern::liebNeu) return false;
+  xSemaphoreTake(intern::sperre, portMAX_DELAY);
+  intern::liebNeu = false; bits = intern::lieb;
+  xSemaphoreGive(intern::sperre);
+  return true;
+}
 inline void waehle(int nr) { intern::wahlNr = nr; }   // am Startknopf umgeschaltet: die Seite zeigt es mit
 
 // Schreibt eine Nachricht unter „Flitzi sagt“ (die neueste steht oben).

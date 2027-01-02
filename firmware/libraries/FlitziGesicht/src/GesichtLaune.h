@@ -77,6 +77,17 @@ static uint32_t ansKlavier(uint32_t ms, const FlitziAmKlavier::Lied& lied) {
   klavierLied = &lied; klavierAb = ms + 500; achtelAlt = -1;      // erst ist die Kamera hinten, dann geht es los
   return 500 + lied.achtel * lied.laenge;
 }
+// Gibt Flitzi das Saxophon. Liefert, wie lange das Lied dauert (ms).
+static uint32_t ansSaxophon(uint32_t ms) {
+  saxLied = &FlitziAmSaxophon::LIEDER[zufall() < 0.5f]; saxAb = ms + 500; saxAlt = -1;
+  return 500 + saxLied->schritt * saxLied->laenge;
+}
+// Welches Instrument ist dran? Alle gleich oft
+static Szene instrument() {
+  if (!kannMusik) return SCHLAGZEUG;
+  const float w = zufall();
+  return w < 0.333f ? SCHLAGZEUG : w < 0.667f ? KLAVIER : SAXOPHON;
+}
 static const FlitziAmKlavier::Lied& kinderlied() { return FlitziAmKlavier::LIEDER[(int)(zufall() * 2.99f)]; }
 
 // Regie: wann fährt die Kamera zurück, und was macht Flitzi dann?
@@ -95,9 +106,9 @@ static void regie(uint32_t ms, float dt) {
     if (sucht && !ersteSzene) szene = zufall() < 0.75f ? KARTE : WINKEN;
     else if (kmh > losAb()) szene = fahrzeug;          // unterwegs: Schlitten, Downhill, Pumptrack, Wandern und so weiter
     else if (ersteSzene) szene = WINKEN;          // Hallo!
-    else { float w = zufall(); szene = w < 0.3f ? WINKEN : (w < 0.65f ? TANZEN : (kannKlavier && zufall() < 0.5f ? KLAVIER : SCHLAGZEUG)); }
+    else { float w = zufall(); szene = w < 0.3f ? WINKEN : (w < 0.65f ? TANZEN : instrument()); }
     ersteSzene = false;
-    szeneBis = ms + (szene == KLAVIER ? ansKlavier(ms, kinderlied()) + 300 : 3000 + (uint32_t)(zufall() * 1500));
+    szeneBis = ms + (szene == KLAVIER ? ansKlavier(ms, kinderlied()) + 300 : szene == SAXOPHON ? ansSaxophon(ms) + 300 : 3000 + (uint32_t)(zufall() * 1500));
   }
   if (szene != NAH) pose = szene;                 // beim Heranfahren die Haltung behalten
   if (fahrzeug == TRAMPOLIN && kmh > losAb() && (stimmung == BEREIT || stimmung == MUEDE)) { szene = TRAMPOLIN; szeneBis = ms + 1500; ersteSzene = false; }   // solange gehüpft wird, hüpft er mit
@@ -153,6 +164,7 @@ static void bewege(uint32_t ms, float dt) {
   if (stimmung == BEREIT || stimmung == REKORD) switch (szene) {        // der Kopf macht bei der Szene mit
     case TANZEN: zx += sinf(t * 6) * 4; break;
     case SCHLAGZEUG: if (stimmung == BEREIT) zy += sinf(t * 3.1416f * takt()) * 2.5f; break;
+    case SAXOPHON: zx += sinf((ms - saxAb) * 3.1416f / (saxLied->schritt * 4)) * 2; break;
     case KLAVIER: zx += sinf((ms - klavierAb) * 3.1416f / (klavierLied->achtel * 4)) * 3; zy += fabsf(sinf((ms - klavierAb) * 3.1416f / (klavierLied->achtel * 2))) * 2; break;   // wiegt sich im Takt
     case LAUFEN: zy += fabsf(sinf(t * laufTempo())) * 3; break;
     case WINKEN: zx -= 2; break;

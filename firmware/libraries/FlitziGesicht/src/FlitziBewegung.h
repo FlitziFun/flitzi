@@ -20,10 +20,11 @@ enum Art : int8_t { NICHTS = -1, LINKS, RECHTS, VOR, ZURUECK, SCHUETTELN, DREHEN
 
 struct Messer {
   static constexpr float KIPP = 20, KIPP_FALSCH = 28, WIEDER_GERADE = 10;   // Grad
+  static constexpr float RUNDHERUM = 4.7f, RUNDHERUM_FALSCH = 5.2f;         // Bogenmaß: 270 Grad reichen, wenn das Drehen dran ist, sonst 300
   float x = 0, y = 0, z = 9.8f, lx = 0, ly = 0, lz = 9.8f, wackel = 0, weg = 0;
   float vorn = 0, seite = 0, mitteVorn = 0, mitteSeite = 0;       // Grad: wie er gerade gekippt ist (zu euch und nach links ist plus) und wie er bequem gehalten wird
   float tief = 0, tempo = 0;                                      // wie weit dieses Kippen ging, und wie schnell er sich neigt, in Grad je Sekunde
-  uint32_t kipptSeit = 0, stossSeit = 0, dreht = 0, ruhigSeit = 1;
+  uint32_t kipptSeit = 0, stossSeit = 0, dreht = 0, drehZuletzt = 0, ruhigSeit = 1;
   int stoesse = 0;
   bool oben = false, gesperrt = false, zurueck = false, los = false;
   Art was = NICHTS, richtung = NICHTS, soll = NICHTS;
@@ -72,22 +73,29 @@ struct Messer {
     const bool dran = r == soll;
     const float gross = fmaxf(fabsf(schiefVorn()), fabsf(schiefSeite())), klein = fminf(fabsf(schiefVorn()), fabsf(schiefSeite()));
     const bool klar = dran ? gross > KIPP && gross > klein && wackel < 6
-                           : gross > KIPP_FALSCH && gross > 1.4f * klein && wackel < 3 && ms - dreht > 300;
+                           : gross > KIPP_FALSCH && gross > 1.4f * klein && wackel < 3 && ms - dreht > (soll == DREHEN ? 1500u : 300u);   // beim Umgreifen kippt er leicht mit, das ist nicht falsch
     if (!klar || r != richtung) { kipptSeit = klar ? ms | 1 : 0; richtung = klar ? r : NICHTS; return; }
     if (ms - kipptSeit > (dran ? 60u : 150u)) { melde(r); zurueck = true; tief = quer; kipptSeit = 0; }
   }
 
   void drehe(float gx, float gy, float gz, uint32_t ms) {                            // im Kreis: die Drehung um die Achse, die nach oben zeigt
     float g = sqrtf(lx * lx + ly * ly + lz * lz), rate = g < 1 ? 0 : (gx * lx + gy * ly + gz * lz) / g;
-    static const float DT = 0.01f;
-    if (fabsf(rate) > 0.9f) { if (weg * rate < 0) weg = 0; weg += rate * DT; dreht = ms; }
-    else if (ms - dreht > 700) weg = 0;
-    if (fabsf(weg) > 5.2f && !gesperrt) { melde(DREHEN); weg = 0; gesperrt = true; }  // etwa 300 Grad reichen
+    const uint32_t her = drehZuletzt ? ms - drehZuletzt : 10;                        // echte Zeit: Kommen Messwerte zu selten an, fehlte sonst ein Teil der Drehung
+    const float dt = (her > 200 ? 200 : her) / 1000.0f;
+    const bool dran = soll == DREHEN;                                                // dann darf es langsam gehen, mit Pausen zum Umgreifen
+    drehZuletzt = ms;
+    if (fabsf(rate) > (dran ? 0.35f : 0.9f)) { if (weg * rate < 0) weg = 0; weg += rate * dt; dreht = ms; }
+    else if (ms - dreht > (dran ? 1500u : 700u)) weg = 0;
+    if (gesperrt) weg = 0;
+    if (fabsf(weg) > rundherum()) { melde(DREHEN); weg = 0; gesperrt = true; }
   }
+  float rundherum() const { return soll == DREHEN ? RUNDHERUM : RUNDHERUM_FALSCH; }
+  float gedreht() const { return weg / rundherum(); }                                // -1 bis 1: wie viel vom Kreis schon geschafft ist, links herum ist plus
+  bool drehtSich(uint32_t ms) const { return weg != 0 && ms - dreht < 300; }
 
   void melde(Art a) { was = a; }
   void gerade() { mitteVorn = fmaxf(-50, fminf(50, vorn)); mitteSeite = fmaxf(-30, fminf(30, seite)); vergiss(); }
-  void vergiss() { zurueck = false; was = NICHTS; stoesse = 0; kipptSeit = 0; weg = 0; }
+  void vergiss() { zurueck = false; soll = NICHTS; was = NICHTS; stoesse = 0; kipptSeit = 0; weg = 0; }
   void erwarte(int a) {                                                              // ist er vom Mitmachen noch gekippt, zählt das nur, wenn es passt
     soll = (Art)a; kipptSeit = 0; richtung = NICHTS;
     if (schief() > WIEDER_GERADE && wohin() != soll) { zurueck = true; tief = schief(); }

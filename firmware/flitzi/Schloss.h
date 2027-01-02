@@ -28,7 +28,9 @@ bool schloss() {
   FlitziAus::neustart(oled, [] { rekordPruefen(); fahrtEnde(); });
   if (FlitziAus::beide() || (womit == DUELL && FlitziDuell::laeuft()) || (womit == HOPP && FlitziHopp::laeuft())) { knopf = Halteknopf(); return abgeschlossen; }   // beim Duell gehört der Stoppknopf einem Kind, bei „Hopp, Flitzi!“ dem Ducken
   bool zu = digitalRead(D8) == LOW;
+  const bool lag = knopf.seit;
   if (knopf.gehalten(zu, 2000)) FlitziStimme::sage(FlitziStimme::JA);   // lang genug, loslassen
+  if (!lag && knopf.seit && womit == FORSCHEN && !abgeschlossen && !waehltAb && !startbild && !FlitziGesicht::schlaeftSeit() && !FlitziWeb::gesucht()) FlitziForschen::stoppGedrueckt(millis());
   if (zu && knopf.gemeldet && millis() - knopf.seit >= FlitziAus::HALTEN && millis() - knopf.seit < FlitziAus::KLEMMT) {
     FlitziAus::ausschalten(oled, knopf.seit, [] { rekordPruefen(); fahrtEnde(); });
     knopf = Halteknopf();                           // er klemmt: erst wieder zählen, wenn er offen war

@@ -160,6 +160,12 @@ inline void ichSeite() {
 inline int zahl() { return intern::anzahl; }
 inline bool findbar() { return intern::an; }             // „Andere Flitzis finden“ ist an
 inline uint16_t kennung() { return intern::kennung(); }
+inline String eigenerName() {                                // leer: Er hat keinen
+  xSemaphoreTake(intern::sperre, portMAX_DELAY);
+  String s = intern::heisst.name;
+  xSemaphoreGive(intern::sperre);
+  return s;
+}
 
 inline void start() {
   using namespace intern;
@@ -179,7 +185,7 @@ inline void start() {
   anzahl = ablage.getBytesLength("liste") ? ablage.getBytes("liste", liste, sizeof liste) / sizeof(Flitzi) : 0;
   FlitziWeb::freunde(anzahl);
   WebServer& s = FlitziWeb::intern::server;
-  s.on("/freunde", HTTP_GET, [] { FlitziWeb::intern::server.send(200, "text/html; charset=utf-8", FlitziWeb::intern::seite("Flitzi-Freunde", false, HTML)); });
+  s.on("/freunde", HTTP_GET, [] { FlitziWeb::intern::sendeSeite("Flitzi-Freunde", false, HTML); });
   s.on("/freunde/stand", HTTP_GET, standSenden);
   s.on("/freunde/ich", HTTP_POST, ichSeite);
   s.on("/freunde/an", HTTP_POST, [] { an = FlitziWeb::intern::server.arg("an") == "1"; ablage.putBool("an", an); FlitziWeb::intern::server.send(204); });

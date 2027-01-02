@@ -36,7 +36,7 @@ stand();
 inline void start() {
   using namespace intern;
   WebServer& s = FlitziWeb::intern::server;
-  s.on("/einbau", HTTP_GET, [] { schritt = 0; FlitziWeb::intern::server.send(200, "text/html; charset=utf-8", FlitziWeb::intern::seite("Sensor einrichten", false, HTML)); });
+  s.on("/einbau", HTTP_GET, [] { schritt = 0; FlitziWeb::intern::sendeSeite("Sensor einrichten", false, HTML); });
   s.on("/einbau", HTTP_POST, [] { los = true; FlitziWeb::intern::server.send(204); });
   s.on("/einbau/stand", HTTP_GET, [] {
     WebServer& s = FlitziWeb::intern::server;

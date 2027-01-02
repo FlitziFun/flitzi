@@ -4,7 +4,7 @@
 // Behebt sie nur Fehler, bleibt die Version stehen. FLITZI_BUILD setzt der Bauautomat und wird bei jedem Bauen größer.
 // 0 heißt: selbst kompiliert.
 #pragma once
-#define FLITZI_VERSION "1.11"
+#define FLITZI_VERSION "1.13"
 #define FLITZI_BUILD 0
 
 #define FLITZI_TEXT_(x) #x

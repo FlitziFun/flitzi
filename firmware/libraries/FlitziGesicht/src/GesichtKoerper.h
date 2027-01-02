@@ -117,7 +117,7 @@ template <class D> static void koerper(D& d, uint32_t ms, float tx, float ty, fl
     // Becken: scheppert nach jedem vierten Schlag der rechten Hand
     float pr = t * takt() + 0.5f, seit = (pr - floorf(pr / 4) * 4) / takt();
     float kipp = sinf(seit * 28) * expf(-seit * 3.5f) * 0.45f;
-    float bx = 32 + 27 * u, by = ty0 + 1 * u;
+    float bx = 32 + 24 * u, by = ty0 + 1 * u;   // weit genug innen, dass es im Startbild nicht an das Datum stößt
     linie(d, bx, by, bx, ty0 + 15 * u);
     for (int k = 0; k < 2; k++) linie(d, bx - cosf(kipp) * 6 * u, by - sinf(kipp) * 6 * u + k, bx + cosf(kipp) * 6 * u, by + sinf(kipp) * 6 * u + k);
     d.drawPixel(rund(bx), rund(by) - 1);

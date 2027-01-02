@@ -117,7 +117,7 @@ inline void start() {
   if (sperre) return;
   sperre = xSemaphoreCreateMutex();
   WebServer& s = FlitziWeb::intern::server;
-  s.on("/test", HTTP_GET, [] { FlitziWeb::intern::server.send(200, "text/html; charset=utf-8", FlitziWeb::intern::seite("Selbsttest", false, HTML)); });
+  s.on("/test", HTTP_GET, [] { FlitziWeb::intern::sendeSeite("Selbsttest", false, HTML); });
   s.on("/test/stand", HTTP_GET, [] {
     WebServer& s = FlitziWeb::intern::server;
     if (!gefragt) daten = "{}";

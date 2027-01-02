@@ -45,12 +45,16 @@ template <class D> void welle(D& d, int x, int y) {      // WLAN, 9 breit und 8 
   d.drawLine(x + 3, y + 3, x + 5, y + 3); d.drawPixel(x + 2, y + 4); d.drawPixel(x + 6, y + 4);
   d.drawBox(x + 3, y + 6, 3, 2);
 }
-// Was ist verbunden? 52 breit und 9 hoch: GPS mit Balken, daneben die Welle mit F, H oder HS
-template <class D> void status(D& d, int x, int y, int stufe, bool ort, const char* wlan, uint32_t ms) {
-  d.setDrawColor(0); d.drawBox(x - 1, y, 55, 10); d.setDrawColor(1);
+// „GPS“ mit Balken, 27 breit
+template <class D> void gps(D& d, int x, int y, int stufe, bool ort, uint32_t ms) {
   d.setFont(u8g2_font_5x7_tr);
   d.drawStr(x, y + 8, "GPS");
   balken(d, x + 16, y + 7, stufe, ort, ms);
+}
+// Was ist verbunden? 52 breit und 9 hoch: GPS mit Balken, daneben die Welle mit F, H oder HS
+template <class D> void status(D& d, int x, int y, int stufe, bool ort, const char* wlan, uint32_t ms) {
+  d.setDrawColor(0); d.drawBox(x - 1, y, 55, 10); d.setDrawColor(1);
+  gps(d, x, y, stufe, ort, ms);
   welle(d, x + 31, y);
   d.drawStr(x + 42, y + 8, wlan);
 }
@@ -86,6 +90,8 @@ template <class D> void lernen(D& d, int prozent, uint32_t ms) {
   d.drawFrame(68, 30, 58, 11); d.drawBox(70, 32, 54 * prozent / 100, 7);
   d.setFont(u8g2_font_5x7_tr); d.drawStr(68, 52, "Strom"); d.drawStr(68, 61, "dranlassen!");
 }
+// „Kompass einrichten“ am Handy: nur die Acht, damit man sie auch beim Schwenken gut sieht
+template <class D, class Acht> void kompass(D& d, const Acht& acht, uint32_t ms) { d.setDrawColor(1); acht.zeichne(d, 64, ms); }
 // Selbsttest: Flitzi und ein Rahmen bis ganz an den Rand. Die zwei Zeichen füllen sich, solange ihr Knopf gedrückt ist.
 template <class D> void test(D& d, bool stopp, bool start, uint32_t ms) {
   FlitziGesicht::kopf(d, ms, 30, 38, 0.85f, 0);

@@ -5,14 +5,14 @@
 // beim Gehen, in welche Himmelsrichtung es geht. Nach ein paar Schritten geradeaus passt beides zusammen,
 // und der Pfeil stimmt auch dann noch, wenn man stehen bleibt und sich umdreht.
 //
-// Das Forscher-Werkzeug „Kompass“ zeigt beides: Norden vom GPS und daneben Norden vom Magnetsensor.
+// Das Forscher-Werkzeug „Kompass“ folgt dem Magnetsensor. Norden vom GPS steht dort nur auf einer eigenen Seite zum Vergleichen.
 //
 //   FlitziSinne::start(bno, true);                 // true: der Sensor meldet auch die Drehung
 //   FlitziKompass::dreh(r, i, j, k);               // SH2_GAME_ROTATION_VECTOR
 //   FlitziKompass::gehe(grad, kmh, millis());      // jede neue GPS-Messung mit gutem Empfang
-//   FlitziKompass::magnet(r, i, j, k, status, millis());   // SH2_ROTATION_VECTOR, nur solange das Werkzeug offen ist
+//   FlitziKompass::magnet(r, i, j, k, status, drehtempo, millis());   // SH2_ROTATION_VECTOR, nur solange das Werkzeug offen ist
 //   FlitziKompass::laufe(grad, kmh, wackeln, millis());    // dasselbe strenger, nur für das Werkzeug. wackeln: FlitziSinne::wackeln
-//   FlitziKompass::blickGps(wackeln, millis());  FlitziKompass::blickMagnet(millis());   // 0 bis 360 Grad, unter 0: unbekannt
+//   FlitziKompass::blickGps(millis());  FlitziKompass::blickMagnet(millis());   // 0 bis 360 Grad, unter 0: unbekannt
 //   FlitziKompass::zeichne(oled, zielGrad, meter, millis());
 // Bereich: x = 67 … 127, rechts neben dem Gesicht. Nach <U8g2lib.h> einbinden.
 #pragma once
@@ -40,16 +40,21 @@ static uint32_t bestaetigt = 0;              // wann es zuletzt gestimmt hat, 0:
 static float mx = 0, my = 0;                 // geglättete Richtung vom Magnetsensor
 static uint32_t magnetZeit = 0;              // letzte brauchbare Messung davon, 0: noch keine
 static int magnetStatus = 0;
+static float abstand = 0;                     // „Magnet minus Drehung“, langsam nachgeführt. Bleibt gleich, solange nichts stört
+static uint32_t gewandert = 0;               // wann der Magnet zuletzt davon wegwanderte, 0: gar nicht
+static bool gelernt = false;                  // der Magnetsensor wurde schon einmal eingestellt
+static uint32_t zweifel = 0;                 // so viele ms wird er schon gedreht und meldet trotzdem „unbrauchbar“
 static const uint32_t STUECK = 5000, LUECKE = 2500;   // so lange geradeaus, und so lange darf das GPS dabei aussetzen
-static const uint32_t HAELT = 60000;         // so lange gilt die Richtung nach dem Gehen: zum Stehenbleiben und Ablesen
-static constexpr float GEHT = 0.5f, LIEGT = 0.2f;   // m/s², wie in FlitziSinne::zappelt: gehen rüttelt mehr, auf dem Tisch fast nichts
+static const uint32_t HAELT = 300000;        // so lange gilt die Richtung nach dem Gehen, auch abgelegt. Die Drehung irrt laut Datenblatt um 0,5 Grad je Minute
+static const uint32_t GEDULD = 15000;        // so lange drehen, ohne dass der Sensor sich fängt: dann neu einstellen
+static constexpr float GEHT = 0.5f;          // m/s², wie in FlitziSinne::zappelt: Gehen rüttelt mehr
 static float kurz(float a) { while (a > 180) a -= 360; while (a < -180) a += 360; return a; }   // immer der kürzere Weg
 static float rundum(float a) { a = fmodf(a, 360); return a < 0 ? a + 360 : a; }
 // Wohin zeigt die Vorderseite (y-Achse des Sensors)? Quaternion in eine Drehung um die Senkrechte umrechnen.
 static float drehung(float r, float i, float j, float k) { return atan2f(2 * (i * j - r * k), 1 - 2 * (i * i + k * k)) * GRAD; }
 }  // namespace intern
 
-inline void neu() { intern::sx = intern::sy = 0; intern::losgelaufen = intern::bestaetigt = 0; }
+inline void neu() { intern::sx = intern::sy = 0; intern::losgelaufen = intern::bestaetigt = intern::magnetZeit = intern::gewandert = 0; }
 
 inline void dreh(float r, float i, float j, float k) { intern::roh = intern::drehung(r, i, j, k); }
 
@@ -74,23 +79,35 @@ inline void laufe(float grad, float kmh, float wackeln, uint32_t ms) {
 // Erst wenn mehrere Schritte dasselbe sagen, ist die Richtung sicher
 inline bool weiss() { return intern::sx * intern::sx + intern::sy * intern::sy > 2.2f * 2.2f; }
 inline float blick() { return intern::roh + atan2f(intern::sy, intern::sx) * intern::GRAD; }
-// Liegt Flitzi auf dem Tisch, geht niemand mehr: Dann zeigt nur noch der Magnetsensor
-inline float blickGps(float wackeln, uint32_t ms) {
+inline float blickGps(uint32_t ms) {
   using namespace intern;
-  if (bestaetigt && (wackeln < LIEGT || (int32_t)(ms - bestaetigt) > (int32_t)HAELT)) bestaetigt = 0;
+  if (bestaetigt && (int32_t)(ms - bestaetigt) > (int32_t)HAELT) bestaetigt = 0;
   return bestaetigt ? rundum(roh + versatz) : -1;
 }
 
-inline void magnetNeu() { intern::magnetZeit = 0; intern::magnetStatus = 0; }
+inline void magnetNeu() { intern::magnetZeit = 0; intern::magnetStatus = 0; intern::gewandert = 0; }
+// Dreht sich die Richtung, ohne dass sich Flitzi dreht, zieht ein Magnet daran, etwa ein Handy, oder er war eben noch da
+inline bool wandert(uint32_t ms) { return intern::gewandert && (int32_t)(ms - intern::gewandert) < 5000; }
 inline int eingemessen() { return intern::magnetStatus; }
-// status: So sicher ist sich der Sensor, 0 bis 3. Unter 2 ist er noch nicht eingemessen oder etwas stört ihn stark
-inline void magnet(float r, float i, float j, float k, int status, uint32_t ms) {
+inline bool eingestellt() { return intern::gelernt; }
+inline void stelleEin(bool ja) { intern::gelernt = ja; intern::zweifel = 0; }
+// status: So sicher ist sich der Sensor, 0 bis 3. Ab 2 ist er eingestellt. Im Stehen sinkt das oft wieder, die Richtung stimmt dann
+// meist weiter. Darum gilt sie nur noch als ungefähr. Neu einstellen muss man erst, wenn er sich auch beim Drehen nicht mehr fängt.
+inline void magnet(float r, float i, float j, float k, int status, float drehtempo, uint32_t ms) {
   using namespace intern;
   magnetStatus = status;
-  if (status < 2) return;
+  if (status >= 2) gelernt = true;
+  if (status) zweifel = 0;
+  else if (gelernt && drehtempo > 0.3f && (zweifel += 20) > GEDULD) stelleEin(false);   // eine Messung alle 20 ms
+  if (!gelernt) return;
   const float a = drehung(r, i, j, k) / GRAD;
-  if (!magnetZeit || ms - magnetZeit > 1000) { mx = cosf(a); my = sinf(a); }
-  mx += (cosf(a) - mx) * 0.2f; my += (sinf(a) - my) * 0.2f;
+  if (!magnetZeit || ms - magnetZeit > 1000) { mx = cosf(a); my = sinf(a); abstand = a * GRAD - roh; }
+  const float weg = kurz(a * GRAD - roh - abstand);
+  abstand = kurz(abstand + weg * 0.002f);    // in etwa 10 Sekunden
+  if (fabsf(weg) > 8) gewandert = ms | 1;
+  // Beim Drehen folgt die Nadel sofort, in Ruhe glättet er stärker, damit die Zahl nicht flackert
+  const float folgt = fabsf(kurz((a - atan2f(my, mx)) * GRAD)) > 3 ? 0.6f : 0.15f;
+  mx += (cosf(a) - mx) * folgt; my += (sinf(a) - my) * folgt;
   magnetZeit = ms | 1;
 }
 inline float blickMagnet(uint32_t ms) {

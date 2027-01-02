@@ -28,15 +28,23 @@ inline String html(const String& s) {
   return o;
 }
 
-inline String seite(const char* titel, bool start, const char* inhalt) {
-  const char* reiter = strstr(titel, "Fahrten") ? "fahrten" : strstr(titel, "Lieder") || strstr(titel, "Freunde") ? "freunde" : "ein";   // dorthin gehört die Unterseite
+// Zu welchem Reiter eine Unterseite gehört
+inline const char* reiterVon(const char* titel) { return strstr(titel, "Fahrten") ? "fahrten" : strstr(titel, "Lieder") || strstr(titel, "Freunde") ? "freunde" : "ein"; }
+
+inline String seitenAnfang(const char* titel) {
   String s = F("<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\">"
                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                "<link rel=\"icon\" type=\"image/png\" href=\"/icon.png\"><link rel=\"apple-touch-icon\" href=\"/icon.png\">"
                "<meta name=\"apple-mobile-web-app-title\" content=\"Flitzi\"><title>");
   s += titel;
   s += F("</title>");
-  s += FPSTR(STIL);
+  return s;
+}
+
+// Vom Ende des Stils bis zum Inhalt: der blaue Kopf mit Flitzi, Titel und Zahnrad oder Pfeil
+inline String seitenKopf(const char* titel, bool start) {
+  const char* reiter = reiterVon(titel);
+  String s;
   s += F("</head><body class=\"");
   if (einfacheSeite) s += F("einfach ");
   if (knopfPflicht) s += F("knopf");                // die Seite sagt dann dazu: „Jetzt am Flitzi den Startknopf drücken“
@@ -68,7 +76,12 @@ inline String seite(const char* titel, bool start, const char* inhalt) {
     s += FPSTR(REITER_JS);
     s += F("</script>");
   }
-  s += FPSTR(inhalt);
+  return s;
+}
+
+inline String seitenEnde(const char* titel, bool start) {
+  const char* reiter = reiterVon(titel);
+  String s;
   if (!start && missionNr >= 9) {
     s += F("<nav id=\"reiter\" data-an=\"");
     s += reiter;
@@ -81,6 +94,26 @@ inline String seite(const char* titel, bool start, const char* inhalt) {
   return s;
 }
 
+// Die Seite geht in Stücken aufs Handy. Bis 1.11 entstand sie erst als ein einziger Text von bis zu 60 KB. Fand Flitzi
+// dafür keinen freien Speicher am Stück, etwa mitten in einer Aktivität, fehlte ohne Meldung alles nach dem Kopf.
+// platz und einsatz: Wo im Inhalt dieser Platzhalter steht, bekommt das Handy den Einsatz (siehe FlitziListe.h).
+inline void sendeSeite(const char* titel, bool start, const char* inhalt, const char* platz = nullptr, const char* einsatz = nullptr) {
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, "text/html; charset=utf-8", "");
+  server.sendContent(seitenAnfang(titel));
+  server.sendContent_P(STIL);
+  server.sendContent(seitenKopf(titel, start));
+  const char* stelle = platz ? strstr(inhalt, platz) : nullptr;
+  if (stelle) {
+    server.sendContent_P(inhalt, stelle - inhalt);
+    server.sendContent_P(einsatz);
+    inhalt = stelle + strlen(platz);
+  }
+  server.sendContent_P(inhalt);
+  server.sendContent(seitenEnde(titel, start));
+  server.sendContent("");                           // leeres Stück: fertig
+}
+
 inline int wahlAnzahl() {
   if (wahlTexte.isEmpty()) return 0;
   int n = 1;
@@ -89,7 +122,7 @@ inline int wahlAnzahl() {
 }
 
 inline String wahlJson() {
-  String s = "{\"frage\":" + json(wahlFrage) + ",\"bilder\":" + String(wahlBilder ? 1 : 0) + ",\"nr\":" + String(wahlNr) + (lieb ? ",\"lieb\":" + String((unsigned long)lieb) : String()) + ",\"texte\":[";
+  String s = "{\"frage\":" + json(wahlFrage) + ",\"bilder\":" + String(wahlBilder ? 1 : 0) + ",\"nr\":" + String(wahlNr) + (lieb ? ",\"lieb\":" + String((unsigned long long)lieb) : String()) + ",\"texte\":[";
   int von = 0;
   for (int i = 0, n = wahlAnzahl(); i < n; i++) {
     int bis = wahlTexte.indexOf('|', von);
@@ -118,7 +151,7 @@ inline void statusSenden() {
   xSemaphoreGive(sperre);
   s += "]";
   if (fahrtenFs) s += ",\"fahrten\":{\"anzahl\":" + String(klasse ? 0 : fahrtenAnzahl) + ",\"kb\":" + String(klasse ? 0 : fahrtenKB) + (fahrtenZu ? ",\"zu\":1}" : "}");
-  if (forschAn >= 0) s += ",\"forschen\":{\"an\":" + String((int)forschAn) + ",\"team\":" + String((int)forschTeam) + ",\"nr\":" + String((int)forschNr) + ",\"ohne\":" + String((int)forschOhne) + ",\"wert\":" + String((int)forschWert) + ",\"code\":" + String((int)empfaengerCode) + ",\"da\":" + String((int)empfaengerDa) + "}";
+  if (forschAn >= 0) s += ",\"forschen\":{\"an\":" + String((int)forschAn) + ",\"team\":" + String((int)forschTeam) + ",\"nr\":" + String((int)forschNr) + ",\"ohne\":" + String((int)forschOhne) + ",\"wert\":" + String((int)forschWert) + ",\"code\":" + String((int)empfaengerCode) + ",\"da\":" + String((int)empfaengerDa) + ",\"kompass\":" + String((int)kompassGut) + "}";
   if (suchbar) s += sucheAn ? ",\"suche\":true" : ",\"suche\":false";
   if (verweisPfad) s += ",\"verweis\":[" + json(verweisText) + "," + json(verweisInfo) + "," + json(verweisPfad) + "]";
   if (schatzDa >= 0) {

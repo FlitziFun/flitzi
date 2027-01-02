@@ -17,13 +17,14 @@
 #include <string.h>
 
 namespace FlitziMesspost {
-// 0 bis 6 wie die Werkzeuge in FlitziForschen.h. Dahinter steht, was in den Zahlen steckt
+// 0 bis 8 wie die Werkzeuge in FlitziForschen.h. Dahinter steht, was in den Zahlen steckt
 enum Was : uint8_t {
   KURVE = 0,       // höchster und tiefster Wert, dann bis zu vier Spalten (tief, hoch), alles in Tausendstel der Schwerkraft
-  STOPPUHR = 1,    // so oft hin und her, Millisekunden, Millisekunden für einmal
+  SCHAUKELUHR = 1, // so oft hin und her, Millisekunden, Millisekunden für einmal
   WINKEL = 2,      // Grad
   MAGNET = 4,      // Mikrotesla, 1: zu stark für den Sensor
-  FUNK = 5,        // dBm, 1: gerade ist einer zu hören
+  FUNK = 5,        // dBm, 1: gerade ist er zu hören, die letzten vier Stellen seiner Nummer (nach Version 1.11, 0: unbekannt)
+  SCHALL = 8,      // Meter, Millisekunden: ein Schlag
   WEG = 20,        // Meter, Schritte, Sekunden
   TEMPO = 21,      // Zehntel km/h: jetzt und Top
    GEBLITZT = 22,   // Zehntel km/h, Meter, Millisekunden
@@ -59,10 +60,12 @@ class Stapel {
 namespace FlitziMesspost {
 namespace intern {
 enum Zustellung : uint8_t { FREI, UNTERWEGS, ANGEKOMMEN, VERLOREN };
-static const uint32_t FRAGETAKT = 3000, STILL = 10000, GEDULD = 300;   // GEDULD: So lange wartet er auf die Quittung
+static const uint32_t FRAGETAKT = 3000, MESSTAKT = 200, STILL = 10000, GEDULD = 300;   // GEDULD: So lange wartet er auf die Quittung
 static uint16_t code = 0, nr = 0;                           // nr zählt die Ergebnisse, damit keins doppelt in der Tabelle steht
 static uint8_t geraet[6];
 static QueueHandle_t post = nullptr;
+static QueueHandle_t staerken = nullptr;                    // wie stark seine Antworten ankommen, für das Werkzeug „Funk“
+static bool misst = false;
 static bool gefunden = false;                               // seit dem Einschalten hat er einmal geantwortet
 static uint32_t zuletztDa = 0, gefragt = 0, verschickt = 0, pause = 0;
 static volatile Zustellung zustellung = FREI;
@@ -70,11 +73,13 @@ static bool warErgebnis = false, jetztDa = false;
 static Stapel stapel;
 static Messung jetzt;                                       // der neueste Stand, ein älterer interessiert niemanden mehr
 
-inline void gehoert(const uint8_t* d, int n, int) {         // läuft in der WLAN-Aufgabe: nur einwerfen
+inline void gehoert(const uint8_t* d, int n, int dbm) {         // läuft in der WLAN-Aufgabe: nur einwerfen
   Antwort a;
   if (n != sizeof a) return;
   memcpy(&a, d, sizeof a);
-  if (code && codeVon(a.geraet) == code) xQueueOverwrite(post, a.geraet);
+  if (!code || codeVon(a.geraet) != code) return;
+  xQueueOverwrite(post, a.geraet);
+  xQueueOverwrite(staerken, &dbm);
 }
 inline void quittung(bool angekommen) { if (zustellung == UNTERWEGS) zustellung = angekommen ? ANGEKOMMEN : VERLOREN; }
 inline Messung packe(Was was, int team, const int32_t* werte, int anzahl, bool fest) {
@@ -90,7 +95,7 @@ inline void schicke(const Messung& m, bool ergebnis, uint32_t ms) {
   if (!FlitziFunk::sendeAn(geraet, &m, sizeof m)) zustellung = VERLOREN;
 }
 inline void ruf(uint32_t ms) {
-  if (gefragt && ms - gefragt < FRAGETAKT) return;
+  if (gefragt && ms - gefragt < (misst ? MESSTAKT : FRAGETAKT)) return;
   gefragt = ms | 1;
   Frage f; memcpy(f.marke, FRAGEN, 4); f.code = code;
   FlitziFunk::sende(&f, sizeof f);
@@ -100,7 +105,7 @@ inline void ruf(uint32_t ms) {
 inline void start() {
   using namespace intern;
   if (post) return;
-  post = xQueueCreate(1, sizeof geraet);
+  post = xQueueCreate(1, sizeof geraet); staerken = xQueueCreate(1, sizeof(int));
   nr = esp_random();                                        // nach dem Einschalten nicht wieder dieselben Nummern
   FlitziFunk::hoere(ANTWORTEN, gehoert);
   FlitziFunk::quittung(quittung);
@@ -112,6 +117,9 @@ inline void an(uint16_t neu) {
   stapel.leer();
 }
 inline uint16_t empfaenger() { return intern::code; }
+// Werkzeug „Funk“: Er ruft fünfmal in der Sekunde nach dem Empfänger, und jede Antwort ist eine Messung. Der Empfänger braucht dafür nichts Neues
+inline void messen(bool an) { intern::misst = an; }
+inline bool staerke(int& dbm) { return intern::staerken && xQueueReceive(intern::staerken, &dbm, 0) == pdTRUE; }
 inline bool da(uint32_t ms) { return intern::gefunden && ms - intern::zuletztDa < 2 * intern::STILL; }
 
 inline void zeige(Was was, int team, const int32_t* werte, int anzahl) {
@@ -133,7 +141,7 @@ inline void lauf(uint32_t ms) {
   if (xQueueReceive(post, geraet, 0) == pdTRUE) { gefunden = true; zuletztDa = ms; pause = 0; }
   if (zustellung == ANGEKOMMEN) { zuletztDa = ms; if (warErgebnis) stapel.weg(); zustellung = FREI; }
   if (zustellung == VERLOREN || (zustellung == UNTERWEGS && ms - verschickt > GEDULD)) { pause = ms + 500; zustellung = FREI; }
-  if (!gefunden || ms - zuletztDa > STILL) ruf(ms);         // weg oder umgezogen: noch einmal nach ihm rufen
+  if (!gefunden || misst || ms - zuletztDa > STILL) ruf(ms);         // weg oder umgezogen: noch einmal nach ihm rufen
   if (!gefunden || zustellung != FREI || (pause && (int32_t)(ms - pause) < 0)) return;
   if (const Messung* m = stapel.erste(ms)) return schicke(*m, true, ms);
   if (jetztDa) { jetztDa = false; schicke(jetzt, false, ms); }

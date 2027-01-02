@@ -10,6 +10,7 @@
 //
 // Die Schwellen sind geschätzt und noch an keiner echten Schaukel und keinem echten Magneten ausprobiert.
 #pragma once
+#include <stdio.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -151,36 +152,75 @@ class Magnet {
   uint32_t takt() const { int n = balken(); return n < 2 ? 0 : 1350 - (n - 2) * 150; }
 };
 
-// Er hört nur einem Flitzi zu, dem ersten. Erst wenn der eine Weile schweigt, darf ein anderer ran.
+// Er merkt sich alle, die er hört, misst aber immer nur einen. Der bleibt dran, auch wenn nichts mehr ankommt: Dann ist er gut
+// zugedeckt, und die Zahl von einem anderen wäre falsch. Den nächsten sucht man selbst aus.
+// Flitzis gehen vor: Der Empfänger am Laptop kommt von selbst nur dran, solange kein Flitzi da ist.
 class Funk {
-  float glatt = 0;
-  uint32_t wer = 0, zuletzt = 0;
+ public:
+  static const int LANG = 24;                                // so viele Zeichen hat ein Name höchstens
+  enum Wer : uint8_t { FLITZI, EMPFAENGER };
+  struct Sender { uint32_t id; uint16_t nummer; Wer art; char name[LANG + 1]; float glatt; uint32_t zuletzt; };   // nummer: die letzten vier Stellen seiner Funkadresse, 0: unbekannt
+
+ private:
+  static const int PLATZ = 10;
+  static const uint32_t STILL = 2000, WEG = 30000;           // STILL: gerade kommt nichts an. WEG: so lange lässt er sich noch aussuchen
+  Sender liste[PLATZ] = {};
+  int anzahl = 0, dran = -1;
+  bool selbst = false;                                       // jemand hat ihn ausgesucht
+
+  bool da(const Sender& s, uint32_t ms) const { return ms - s.zuletzt < STILL; }
+  int stelle(uint32_t id, uint32_t ms) {
+    for (int i = 0; i < anzahl; i++) if (liste[i].id == id) return i;
+    if (anzahl < PLATZ) return anzahl++;
+    int alt = dran ? 0 : 1;
+    for (int i = 0; i < PLATZ; i++) if (i != dran && ms - liste[i].zuletzt > ms - liste[alt].zuletzt) alt = i;
+    return alt;
+  }
 
  public:
   void neu() { *this = Funk(); }
-  void hoere(uint32_t id, int dbm, uint32_t ms) {
-    if (da(ms) && id != wer) return;
-    float dt = (ms - zuletzt) / 1000.0f;
-    if (!da(ms)) glatt = dbm; else glatt += (dbm - glatt) * dt / (0.7f + dt);   // eine einzelne Messung schwankt stark
-    wer = id; zuletzt = ms ? ms : 1;
+  void hoere(uint32_t id, uint16_t nummer, Wer art, const char* name, int dbm, uint32_t ms) {
+    const int i = stelle(id, ms);
+    Sender& s = liste[i];
+    if (s.id != id || !da(s, ms)) s.glatt = dbm;
+    else { float dt = (ms - s.zuletzt) / 1000.0f; s.glatt += (dbm - s.glatt) * dt / (0.7f + dt); }   // eine einzelne Messung schwankt stark
+    s.id = id; s.nummer = nummer; s.art = art; s.zuletzt = ms;
+    snprintf(s.name, sizeof s.name, "%s", name);
+    if (dran < 0 || (!selbst && liste[dran].art == EMPFAENGER && art == FLITZI)) dran = i;
   }
-  bool da(uint32_t ms) const { return zuletzt && ms - zuletzt < 2000; }
-  int dbm() const { return (int)lroundf(glatt); }
+  // Der nächste, der noch in der Nähe ist
+  void weiter(uint32_t ms) {
+    for (int k = 1; k < anzahl; k++) {
+      const int i = (dran + k) % anzahl;
+      if (ms - liste[i].zuletzt < WEG) { dran = i; selbst = true; return; }
+    }
+  }
+  int auswahl(uint32_t ms) const { int n = 0; for (int i = 0; i < anzahl; i++) n += i == dran || ms - liste[i].zuletzt < WEG; return n; }
+  const Sender* wen() const { return dran < 0 ? nullptr : &liste[dran]; }   // nullptr: Er hat noch niemanden gehört
+  bool da(uint32_t ms) const { return dran >= 0 && da(liste[dran], ms); }
+  int dbm() const { return dran < 0 ? 0 : (int)lroundf(liste[dran].glatt); }
   // Ein Balken sind 5 dB. Zehn gibt es, wenn beide dicht beieinander liegen
   int balken(uint32_t ms) const { if (!da(ms)) return 0; int n = (dbm() + 88) / 5; return n < 1 ? 1 : n > 10 ? 10 : n; }
 };
 
 // Rechnet kaum selbst: Die Richtungen kommen aus FlitziKompass.h, der Ort vom GPS
 struct Kompass {
-  float gps = -1, magnet = -1;                               // dahin schaut Flitzi, Norden 0, Osten 90. Unter 0: gerade unbekannt
+  enum Seite : uint8_t { RICHTUNG, ORT, VERGLEICH };         // ▶ blättert. VERGLEICH: Norden vom Magneten und vom GPS, für das Experiment
+  static Seite danach(Seite s) { return s == VERGLEICH ? RICHTUNG : (Seite)(s + 1); }
+
+  float magnet = -1;                                         // dahin schaut Flitzi, Norden 0, Osten 90. Unter 0: gerade unbekannt
+  float missweisung = 0;                                     // so weit liegt die Magnetnadel am Ort neben dem echten Norden, siehe FlitziMissweisung.h
+  float gps = -1;                                            // dasselbe vom GPS beim Gehen, nur für die Seite zum Vergleichen
+  bool magnetUngefaehr = false;                              // der Magnetsensor ist sich gerade nicht sicher
   bool ort = false;
   double lat = 0, lon = 0;
   float hdop = 0;                                            // wie günstig die Satelliten stehen, 1 ist sehr gut
   int satelliten = 0;
+  int empfang = 0;                                           // 0 bis 4 Balken, wie in der Statuszeile
   const FlitziAcht* acht = nullptr;                          // damit stellt man den Magnetsensor ein, siehe FlitziAcht.h
 
-  float blick() const { return gps >= 0 ? gps : magnet; }    // GPS führt, denn den Magnetsensor lenkt schon ein Lautsprecher ab
-  bool beide() const { return gps >= 0 && magnet >= 0; }
+  // Der Magnet führt: Das GPS kennt die Richtung nur beim Gehen, im Stehen ist sie alt. Es verrät nur, wie weit man ihn berichtigen muss
+  float blick() const { return magnet < 0 ? -1 : fmodf(magnet + missweisung + 360, 360); }
   int achtel() const { return (int)lroundf(blick() / 45) % 8; }   // 0 Norden, 1 Nordost, 2 Osten …
   // Das GPS nennt keine Meter. Bei besten Satelliten irrt es sich meist um höchstens 5 Meter, sonst entsprechend mehr
   int meterGenau() const { return hdop < 1 ? 5 : (int)lroundf(hdop * 5); }

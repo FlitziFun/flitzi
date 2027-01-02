@@ -84,6 +84,7 @@ class Werkzeug {
   void weiter(uint32_t ms) { if (seite == AUSSUCHEN) art = (art + 1) % ARTEN; else if (seite == STRECKE) tempo.mehr(); seit = ms; }
   uint32_t ruht(uint32_t ms) const { return ms - seit; }     // so lange hat niemand gedrückt
   uint32_t gestoppt(uint32_t ms) const { return seite == ZAEHLT ? ms - ab : dauer0; }
+  bool gestopptGilt(uint32_t ms) const { return seite == ERGEBNIS && !panne(ms); }   // gleich nach dem Druck: Es war kein Versehen
   const char* panne(uint32_t ms) const { return grund && ms - panne0 < HINWEIS ? grund : nullptr; }
 
   // false: „Zurück“ war ausgesucht

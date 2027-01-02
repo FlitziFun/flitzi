@@ -60,10 +60,8 @@ void aktivitaet(int neu) {
 // Die Auswahl: rechts neben Flitzi steht, was dran ist. Beim Einschalten und nach einem kurzen Druck auf den Stoppknopf.
 // Sie bleibt offen, bis der Startknopf drückt. Nur ohne Stoppknopf geht es nach einer Weile von selbst weiter: Da blättert der Startknopf.
 const unsigned long WAHL = 5000;                    // so lange wartet er dann auf den nächsten Druck
-// Reihenfolge in der Auswahl: hinter dem Labyrinth Krümeljagd, Pistenflitzer und „Hopp, Flitzi!“, dann die Schatzsuche, Wetter und Forscher-Werkzeuge.
-// Die Nummern bleiben dabei, wie sie sind: Sie stehen so in den Fahrten und in den gespeicherten Lieblingen.
-int platz(int nr) { return nr == KRUEMEL ? KUGEL : nr == PISTE ? KUGEL + 1 : nr == HOPP ? KUGEL + 2 : nr == SCHATZ ? KUGEL + 3 : nr >= WETTER ? nr + 3 : nr - (nr > SCHATZ); }
-int anPlatz(int p) { return p == KUGEL ? KRUEMEL : p == KUGEL + 1 ? PISTE : p == KUGEL + 2 ? HOPP : p == KUGEL + 3 ? SCHATZ : p > KUGEL ? p - 3 : p + (p >= SCHATZ); }
+int platz(int nr) { int p = 0; while (p < AKTIVITAETEN - 1 && REIHENFOLGE[p] != nr) p++; return p; }   // der wievielte in der Auswahl
+int anPlatz(int p) { return REIHENFOLGE[p]; }
 bool dabei(int p) { return anPlatz(p) == womit || lieblinge >> anPlatz(p) & 1; }   // was am Handy gewählt wurde, steht auch dabei
 void auswahlText() {
   auto zeile = [](int y, const char* t) { oled.drawUTF8(97 - oled.getUTF8Width(t) / 2, y, t); };

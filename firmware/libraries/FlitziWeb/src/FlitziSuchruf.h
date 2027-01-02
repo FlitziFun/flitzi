@@ -6,7 +6,7 @@
 //   FlitziSuchruf::vorbei(ms, vonHand);                // der Lärm ist zu Ende. vonHand: Jemand hat am Flitzi gedrückt
 //
 // Der Funk ist offen, jeder könnte so einen Ruf verschicken. Darum kann niemand Flitzi dauernd piepen lassen: Ein Ruf gilt
-// nur LAENGE lang, danach ist PAUSE. Wer den Lärm GENUG-mal kurz hintereinander am Flitzi wegdrückt, hat für RUHE keinen mehr.
+// nur LAENGE lang, danach ist PAUSE. Nach GENUG Rufen kurz hintereinander ist RUHE, auch wenn niemand am Flitzi drückt.
 #pragma once
 #include <stdint.h>
 #include <string.h>
@@ -24,13 +24,12 @@ static const int GENUG = 3;
 // Wann ein Ruf zählt. Rechnet nur, läuft deshalb auch am Computer
 struct Regel {
   uint32_t seit = 0, lang = 0;                              // Pause seit wann und wie lange
-  uint32_t erster = 0; int gedrueckt = 0;                   // so oft hat jemand seit „erster“ am Flitzi gedrückt
+  uint32_t erster = 0; int rufe = 0;                        // so viele Rufe gab es seit „erster“
   bool frei(uint32_t ms) const { return !lang || ms - seit >= lang; }
-  void vorbei(uint32_t ms, bool vonHand) {
+  void vorbei(uint32_t ms) {
     seit = ms; lang = PAUSE;
-    if (!vonHand) return;
-    if (!gedrueckt || ms - erster > KURZ) { erster = ms; gedrueckt = 0; }
-    if (++gedrueckt >= GENUG) { lang = RUHE; gedrueckt = 0; }
+    if (!rufe || ms - erster > KURZ) { erster = ms; rufe = 0; }
+    if (++rufe >= GENUG) { lang = RUHE; rufe = 0; }
   }
 };
 }  // namespace FlitziSuchruf
@@ -91,7 +90,7 @@ inline bool perFunk() { return intern::ueberFunk; }
 inline void vorbei(uint32_t ms, bool vonHand) {
   using namespace intern;
   if (vonHand) antworte(GEFUNDEN);
-  if (ueberFunk) regel.vorbei(ms, vonHand);
+  if (ueberFunk) regel.vorbei(ms);
   ueberFunk = false;
 }
 }  // namespace FlitziSuchruf
